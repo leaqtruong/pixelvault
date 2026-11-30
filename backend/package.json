@@ -8,7 +8,8 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --test",
-    "seed": "node seed/import-steam.js && node seed/seed-toys.js && node seed/seed-reviews.js && node seed/migrate-genres.js",
+    "seed": "node seed/import-steam.js && node seed/seed-toys.js && node seed/seed-reviews.js && node seed/migrate-genres.js && node seed/init-collections.js",
+    "db:init": "node seed/init-collections.js",
     "admin:create": "node seed/create-admin.js"
   },
   "dependencies": {

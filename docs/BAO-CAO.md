@@ -9,7 +9,7 @@ PixelVault là cửa hàng game số + merch vật lý, gồm React SPA, Node/Ex
 ## 1.1 Tổ chức dữ liệu
 
 - Hệ quản trị: **MongoDB**, truy cập qua **Mongoose** (database `pixelvault`).
-- Dữ liệu nghiệp vụ nằm trong 10 collection: `users`, `games`, `genres`, `toys`, `gamekeys`, `orders`, `payments`, `posts`, `reviews`, `payouts`.
+- Dữ liệu nghiệp vụ nằm trong 21 collection: 10 collection gốc (`users`, `games`, `genres`, `toys`, `gamekeys`, `orders`, `payments`, `posts`, `reviews`, `payouts`) và 11 collection chuẩn hoá bổ sung (`carts`, `cartitems`, `wishlists`, `addresses`, `shipments`, `coupons`, `notifications`, `auditlogs`, `media_assets`, `tags`, `boards`).
 - Ngoài ra: GridFS `images.files` / `images.chunks` (ảnh game, toy).
 - Quan hệ dùng `ObjectId` + `ref`; dữ liệu con (thư viện, địa chỉ, item đơn hàng, reply) được nhúng trực tiếp trong document cha.
 
