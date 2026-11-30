@@ -11,7 +11,7 @@ const gateway = require('../lib/paymentGateway');
 
 const router = express.Router();
 
-const page = (body, title) => `<!doctype html><html lang="vi"><head><meta charset="utf-8">
+const page = (body, title) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title>
 <style>
@@ -44,11 +44,11 @@ const page = (body, title) => `<!doctype html><html lang="vi"><head><meta charse
   .note { margin:18px 0 0; padding:11px 13px; background:#fdf6e6; border-left:3px solid #d9a441;
           font-size:12.5px; color:#6d5518; line-height:1.55; }
 </style></head><body><div class="box">
-<div class="head"><b>Cổng thanh toán — mô phỏng</b><br><span class="badge">Sandbox · không chuyển tiền thật</span></div>
+<div class="head"><b>Payment gateway — simulation</b><br><span class="badge">Sandbox · no real money moves</span></div>
 <div class="pad">${body}</div>
 </div></body></html>`;
 
-const money = (n) => new Intl.NumberFormat('vi-VN').format(Number(n)) + ' ₫';
+const money = (n) => new Intl.NumberFormat('en-US').format(Number(n)) + ' ₫';
 const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /* Carry every signed parameter through the form as hidden fields, so adding a
@@ -70,7 +70,7 @@ router.get('/sandbox-gateway', (req, res) => {
   const returnUrl = String(q.vnp_ReturnUrl || '/');
 
   if (!txnRef || !amount || !returnUrl) {
-    return res.status(400).send(page('<p>Yêu cầu thanh toán không hợp lệ.</p>', 'Thanh toán'));
+    return res.status(400).send(page('<p>Invalid payment request.</p>', 'Payment'));
   }
 
   // verifyCallback strips vnp_SecureHash itself, so it must be passed the full
@@ -78,7 +78,7 @@ router.get('/sandbox-gateway', (req, res) => {
   // to compare and rejects every request
   if (!gateway.verifyCallback(q)) {
     return res.status(400).send(page(
-      '<p>Chữ ký yêu cầu không hợp lệ. Cổng thanh toán từ chối xử lý.</p>', 'Thanh toán'));
+      '<p>Invalid request signature. The gateway refused to process it.</p>', 'Payment'));
   }
 
   const back = (status) => {
@@ -88,31 +88,31 @@ router.get('/sandbox-gateway', (req, res) => {
 
   res.send(page(`
     <dl>
-      <dt>Mã đơn</dt><dd>${esc(txnRef)}</dd>
-      <dt>Nội dung</dt><dd>${esc(q.vnp_OrderInfo)}</dd>
-      <dt>Cổng</dt><dd>${esc(q.vnp_TmnCode)}</dd>
-      <dt>Thời điểm</dt><dd>${esc(q.vnp_CreateDate)}</dd>
+      <dt>Order ID</dt><dd>${esc(txnRef)}</dd>
+      <dt>Description</dt><dd>${esc(q.vnp_OrderInfo)}</dd>
+      <dt>Gateway</dt><dd>${esc(q.vnp_TmnCode)}</dd>
+      <dt>Timestamp</dt><dd>${esc(q.vnp_CreateDate)}</dd>
     </dl>
-    <div class="amount"><span>Số tiền</span><b>${money(amount / 100)}</b></div>
+    <div class="amount"><span>Amount</span><b>${money(amount / 100)}</b></div>
     <form method="POST" action="/sandbox-gateway/result">
       ${hidden(q)}
-      <label class="lbl" for="bank">Ngân hàng / phương thức</label>
+      <label class="lbl" for="bank">Bank / method</label>
       <select class="sel" id="bank" name="vnp_BankCode">
-        <option value="">— Chọn sau, không giới hạn —</option>
+        <option value="">— Choose later, no restriction —</option>
         ${String(q.vnp_BankCode || '') ? `<option value="${String(q.vnp_BankCode)}" selected>${String(q.vnp_BankCode)}</option>` : ''}
       </select>
       <div class="btns" style="margin-top:16px">
-        <button class="ok" type="submit" name="act" value="ok">Thanh toán</button>
-        <button type="submit" name="act" value="fail">Huỷ</button>
+        <button class="ok" type="submit" name="act" value="ok">Pay</button>
+        <button type="submit" name="act" value="fail">Cancel</button>
       </div>
     </form>
     <p class="note">
-      Đây là cổng thanh toán mô phỏng phục vụ đồ án. <b>Không có tiền thật nào được chuyển.</b>
-      Thao tác "Thanh toán" sẽ ký bằng HMAC-SHA512 giống hệt cách cổng thật ký, rồi chuyển hướng về
-      cửa hàng — nơi chữ ký được kiểm tra trước khi giao key.
-      Khi được cấu hình <code>VNP_TMN_CODE</code> và <code>VNP_HASH_SECRET</code>, cửa hàng
-      chuyển sang cổng VNPay thật mà không phải sửa dòng nào ở đây.
-    </p>`, 'Thanh toán'));
+      This is a simulated payment gateway for coursework. <b>No real money is transferred.</b>
+      Clicking "Pay" signs with HMAC-SHA512 exactly the way the real gateway signs, then redirects
+      back to the store — where the signature is checked before a key is delivered.
+      Once <code>VNP_TMN_CODE</code> and <code>VNP_HASH_SECRET</code> are configured, the store
+      switches to the real VNPay gateway without changing a line here.
+    </p>`, 'Payment'));
 });
 
 /* Confirm / cancel. The store's signature is re-checked first: this handler
@@ -140,12 +140,12 @@ function handleResult(req, res) {
   delete signed.vnp_BankCode;
   if (!gateway.verifyCallback(signed)) {
     return res.status(400).send(page(
-      '<p>Chữ ký yêu cầu không hợp lệ. Cổng thanh toán từ chối xử lý.</p>', 'Thanh toán'));
+      '<p>Invalid request signature. The gateway refused to process it.</p>', 'Payment'));
   }
   const txnRef = String(signed.vnp_TxnRef || '');
   const amount = Number(signed.vnp_Amount || 0);
   const returnUrl = String(signed.vnp_ReturnUrl || '');
-  if (!txnRef || !amount || !returnUrl) return res.status(400).send(page('<p>Yêu cầu không hợp lệ.</p>', 'Thanh toán'));
+  if (!txnRef || !amount || !returnUrl) return res.status(400).send(page('<p>Invalid request.</p>', 'Payment'));
 
   const signedOut = gateway.sandboxResponse({
     txnRef, amount,
@@ -158,8 +158,8 @@ function handleResult(req, res) {
 router.post('/sandbox-gateway/result', handleResult);
 router.get('/sandbox-gateway/result', (req, res) => {
   res.status(405).send(page(
-    '<p>Cổng thanh toán yêu cầu xác nhận qua POST. Tham số trên đường dẫn đã được ký, nên không thể ghi thêm vào đó.</p>',
-    'Thanh toán'));
+    '<p>The gateway requires confirmation via POST. The parameters in the URL are signed, so nothing can be appended to them.</p>',
+    'Payment'));
 });
 
 module.exports = router;

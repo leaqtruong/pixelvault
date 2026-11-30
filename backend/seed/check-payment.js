@@ -168,7 +168,7 @@ const login = await call('POST', '/api/auth/login', { email: user.email, passwor
   const gw = await fetch(placed.data.paymentUrl, { headers: { Cookie: cookie }, redirect: 'manual' });
   const gwHtml = await gw.text();
   ok('gateway page served', gw.status === 200, 'HTTP ' + gw.status);
-  ok('gateway shows the amount', gwHtml.includes('Số tiền') || gwHtml.includes('₫'));
+  ok('gateway shows the amount', gwHtml.includes('Amount') || gwHtml.includes('₫'));
   ok('gateway is labelled a simulation', gwHtml.includes('Sandbox'));
 
   // ---- 3. tamper with the signature: must be refused

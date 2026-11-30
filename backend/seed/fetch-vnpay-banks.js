@@ -19,14 +19,14 @@ const TMN = process.env.VNP_TMN_CODE;
   const out = process.argv[2] || 'seed/vnpay-banks.json';
   fs.writeFileSync(out, JSON.stringify(list, null, 2) + '\n', 'utf8');
 
-  console.log('nhan hang     : ' + list.length);
-  console.log('luu tai       : ' + out);
+  console.log('received      : ' + list.length);
+  console.log('saved to      : ' + out);
   const byType = {};
   for (const b of list) byType[b.bank_type] = (byType[b.bank_type] || 0) + 1;
-  console.log('theo loai     : ' + JSON.stringify(byType));
-  console.log('\nkiem chuc nhung cai lang truoc day em doan sai:');
+  console.log('by type       : ' + JSON.stringify(byType));
+  console.log('\ncheck the codes below that were previously guessed wrong:');
   for (const code of ['VIETINBANK', 'EXIMBANK', 'TECHCOMBANK', 'MBBANK', 'VIETCOMBANK', 'BIDV', 'ACB', 'NCB']) {
     const hit = list.find((b) => b.bank_code === code);
-    console.log('  ' + code.padEnd(12) + (hit ? hit.bank_name : 'KHONG CO trong danh sach'));
+    console.log('  ' + code.padEnd(12) + (hit ? hit.bank_name : 'not in the list'));
   }
 })().catch((e) => { console.log('FAIL ' + e.message); process.exit(1); });
