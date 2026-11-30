@@ -10,7 +10,7 @@ rem port 27017 is already taken, running it twice never creates a second mongod.
 netstat -ano | findstr LISTENING | findstr ":27017 " >nul
 if not errorlevel 1 exit /b 0
 
-for /f "usebackq tokens=1,* delims==" %%k in (`node "%~dp0seed\find-mongo.js"`) do set "%%k=%%l"
+for /f "usebackq tokens=1,* delims==" %%k in (`node "%~dp0backend\seed\find-mongo.js"`) do set "%%k=%%l"
 if not defined MONGOD (
   echo [PixelVault MongoDB] mongod.exe not found. Set MONGOD_EXE and retry.
   exit /b 1

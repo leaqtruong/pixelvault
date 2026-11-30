@@ -48,7 +48,7 @@ function looksLikeImage(buf, mime) {
 // running, the client reloads itself — no more staring at a stale build.
 const fs = require('fs');
 const path = require('path');
-const DIST = path.join(__dirname, '..', 'client', 'dist', 'assets');
+const DIST = path.join(__dirname, '..', '..', 'frontend', 'dist', 'assets');
 let stampCache = { at: 0, value: null };
 function deployedBuild() {
   if (Date.now() - stampCache.at < 30000) return stampCache.value;

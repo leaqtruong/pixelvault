@@ -53,31 +53,31 @@ jobs:
           echo "connection string is present ($(echo "$MONGO_URI" | wc -c) chars, value not shown)"
 
       - name: Install server dependencies
-        run: npm ci
+        run: npm ci --prefix backend
 
       - name: Report what the cluster already holds
-        run: node seed/check-remote.js
+        run: node backend/seed/check-remote.js
 
       - name: Import the game catalogue
-        run: node seed/import-steam.js
+        run: node backend/seed/import-steam.js
 
       - name: Add the rest of the catalogue
-        run: node seed/import-more.js
+        run: node backend/seed/import-more.js
 
       - name: Add real system requirements and Steam metadata
-        run: node seed/enrich-steam.js
+        run: node backend/seed/enrich-steam.js
 
       - name: Upgrade cover art to the highest resolution available
-        run: node seed/upgrade-covers.js
+        run: node backend/seed/upgrade-covers.js
 
       - name: Import the toy catalogue
-        run: node seed/seed-toys.js
+        run: node backend/seed/seed-toys.js
 
       - name: Import reviews
-        run: node seed/seed-reviews.js
+        run: node backend/seed/seed-reviews.js
 
       - name: Summarise
         # Runs even after a failed step: otherwise a failure leaves no record of
         # what did and did not make it into the cluster.
         if: always()
-        run: node seed/check-remote.js
+        run: node backend/seed/check-remote.js

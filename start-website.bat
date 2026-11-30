@@ -39,7 +39,7 @@ if not errorlevel 1 (
 )
 
 echo  [..] Looking for mongod.exe ...
-for /f "usebackq tokens=1,* delims==" %%k in (`node "%~dp0seed\find-mongo.js"`) do set "%%k=%%l"
+for /f "usebackq tokens=1,* delims==" %%k in (`node "%~dp0backend\seed\find-mongo.js"`) do set "%%k=%%l"
 if not defined MONGOD (
   echo  [X] mongod.exe was not found automatically.
   echo      Install MongoDB Community, or set MONGOD_EXE to the full path of
@@ -63,41 +63,43 @@ if errorlevel 1 (echo  [X] MongoDB did not answer within 30 seconds.) else (echo
 echo(
 
 rem ------------------------------------------------------------- packages
-if not exist "node_modules" (
+if not exist "backend\node_modules" (
   echo  [..] Installing server packages, one moment ...
-  call npm install --no-audit --no-fund
+  call npm install --prefix backend --no-audit --no-fund
 )
-if not exist ".env" (
-  if exist ".env.example" (
-    echo  [..] Creating .env from .env.example ...
-    copy ".env.example" ".env" >nul
+if not exist "backend\.env" (
+  if exist "backend\.env.example" (
+    echo  [..] Creating backend\.env from .env.example ...
+    copy "backend\.env.example" "backend\.env" >nul
   )
 )
-if not exist "client\node_modules" (
+if not exist "frontend\node_modules" (
   echo  [..] Installing frontend packages, one moment ...
-  call npm install --prefix client --no-audit --no-fund
+  call npm install --prefix frontend --no-audit --no-fund
 )
 
 rem --------------------------------------------------------------- secrets
-findstr /c:"change-me" ".env" >nul 2>&1
+findstr /c:"change-me" "backend\.env" >nul 2>&1
 if not errorlevel 1 (
   echo(
-  echo  [warn] .env still holds the placeholder secrets from .env.example.
+  echo  [warn] backend\.env still holds the placeholder secrets from .env.example.
   echo      Fine locally, but set real values before publishing:
   echo        SESSION_SECRET=^(60+ random chars^)
   echo        KEY_ENCRYPTION_SECRET=^(32+ chars^)
-  echo      Rotate the key secret with: node seed/rotate-key-secret.js --apply
+  echo      Rotate the key secret with: node backend\seed\rotate-key-secret.js --apply
   echo(
 )
 
 rem --------------------------------------------------- database sanity check
 echo  [..] Checking the catalog in MongoDB ...
-for /f "usebackq delims=" %%r in (`node "%~dp0seed\check-db.js"`) do echo   %%r
+pushd "%~dp0backend"
+for /f "usebackq delims=" %%r in (`node seed\check-db.js`) do echo   %%r
+popd
 echo(
 
 rem ---------------------------------------------------------------- build
 echo  [..] Building the frontend ...
-call npm run build --prefix client
+call npm run build --prefix frontend
 if errorlevel 1 (
   echo  [X] Frontend build failed - fix the errors listed above, then run again.
   echo(
@@ -110,7 +112,7 @@ echo  [ok] Starting the store on http://localhost:3000
 echo  [..] Leave this window open. Press Ctrl+C to stop the website.
 echo(
 start "" "http://localhost:3000"
-call npm start
+call npm start --prefix backend
 echo(
 echo  [X] The server stopped. Close this window.
 pause

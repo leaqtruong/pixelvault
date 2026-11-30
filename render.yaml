@@ -15,13 +15,13 @@ services:
     plan: free
     region: singapore
     # `npm ci` for the server, then the client, then build the SPA. The server
-    # serves client/dist as static files, so the build must run before start.
+    # serves frontend/dist as static files, so the build must run before start.
     #
     # --include=dev is not optional. NODE_ENV=production is set, and npm omits
     # devDependencies when it sees that — which silently drops vite, the tool
     # that builds the client, and the build dies with "vite: not found".
-    buildCommand: npm ci --include=dev && npm ci --prefix client --include=dev && npm run build --prefix client
-    startCommand: node server.js
+    buildCommand: npm ci --prefix backend --include=dev && npm ci --prefix frontend --include=dev && npm run build --prefix frontend
+    startCommand: node backend/server.js
     healthCheckPath: /api/health
     # Free instances are replaced after inactivity; sessions live in MongoDB so
     # a restart does not sign everyone out.

@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
@@ -62,8 +62,8 @@ if (!require('./lib/paymentGateway').isConfigured()) {
   app.use('/', require('./routes/sandboxGateway'));
 }
 
-// React SPA (built with `npm run build --prefix client`)
-const dist = path.join(__dirname, 'client', 'dist');
+// React SPA (built with `npm run build --prefix frontend`)
+const dist = path.join(__dirname, '..', 'frontend', 'dist');
 if (fs.existsSync(path.join(dist, 'index.html'))) {
   app.use(express.static(dist, {
     maxAge: '7d',
@@ -85,7 +85,7 @@ if (fs.existsSync(path.join(dist, 'index.html'))) {
     res.sendFile(path.join(dist, 'index.html'), { headers: { 'Cache-Control': 'no-store' } });
   });
 } else {
-  app.get('/', (req, res) => res.send('<h1>PixelVault API</h1><p>Build the React client: <code>npm run build --prefix client</code></p>'));
+  app.get('/', (req, res) => res.send('<h1>PixelVault API</h1><p>Build the React frontend: <code>npm run build --prefix frontend</code></p>'));
 }
 
 app.use((req, res) => res.status(404).json({ error: 'Not found' }));
