@@ -32,8 +32,8 @@ const paymentSchema = new mongoose.Schema({
   failureReason: String,
 }, { timestamps: true });
 
-// settlement always looks a payment up by gateway reference
-paymentSchema.index({ gatewayOrderId: 1 });
+// settlement always looks a payment up by gateway reference; it must be unique
+paymentSchema.index({ gatewayOrderId: 1 }, { unique: true, sparse: true });
 
 /* Claim the settlement. Returns the winning document, or null when another
    callback already took it. Single-document findOneAndUpdate, so it is atomic

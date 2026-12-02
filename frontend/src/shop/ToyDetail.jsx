@@ -22,7 +22,7 @@ export function ToyDetail() {
   const out = (toy.stock || 0) === 0;
   const add = async () => {
     try { await api('/cart/add', { method: 'POST', body: { toyId: toy._id } }); toast('Added to cart'); nav('/cart'); }
-    catch (e) { setErr(e.message); toast(e.message, 'err'); }
+    catch (e) { toast(e.message, 'err'); }
   };
   return (
     <>

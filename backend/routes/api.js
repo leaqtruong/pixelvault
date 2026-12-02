@@ -292,7 +292,7 @@ router.get('/games', async (req, res) => {
 
 router.get('/games/:slug', async (req, res) => {
   try {
-    const game = await Game.findOne({ slug: req.params.slug }).populate('developer', 'username').populate('genres', 'slug name').lean();
+    const game = await Game.findOne({ slug: req.params.slug, status: 'published' }).populate('developer', 'username').populate('genres', 'slug name').lean();
     if (!game) return res.status(404).json({ error: 'Game not found' });
     await Game.updateOne({ _id: game._id }, { $inc: { 'stats.views': 1 } });
     const reviews = await Review.find({ game: game._id }).populate('user', 'username').sort({ createdAt: -1 }).limit(20).lean();
@@ -347,7 +347,7 @@ router.get('/toys', async (req, res) => {
 
 router.get('/toys/:slug', async (req, res) => {
   try {
-    const toy = await Toy.findOne({ slug: req.params.slug }).lean();
+    const toy = await Toy.findOne({ slug: req.params.slug, status: 'published' }).lean();
     if (!toy) return res.status(404).json({ error: 'Collectible not found' });
     await Toy.updateOne({ _id: toy._id }, { $inc: { 'stats.views': 1 } });
     let relatedGame = null;
@@ -465,7 +465,7 @@ router.post('/cart/add', async (req, res) => {
     return res.json({ ok: true, items });
   }
   const g = await Game.findById(gameId);
-  if (!g) return res.status(404).json({ error: 'Game not found' });
+  if (!g || g.status !== 'published') return res.status(404).json({ error: 'Game not found' });
   const key = `game:${gameId}:${edition}`;
   const found = items.find((i) => i.key === key);
   if (!found && items.length >= 20) return res.status(400).json({ error: 'Cart is full (20 items). Checkout or remove an item.' });
@@ -569,7 +569,13 @@ router.get('/checkout/summary', needLogin, async (req, res) => {
  * a replica set, and anything already taken before a later failure is put back;
  * keys already issued are revoked rather than returned. */
 async function fulfilOrder(order) {
-  if (!order || order.status !== 'pending') return { ok: true, already: true };
+  if (!order) return { ok: false, reason: 'order-missing' };
+  if (order.status !== 'pending') {
+    if (['paid', 'fulfilled', 'partially_shipped', 'shipped', 'delivered'].includes(order.status)) {
+      return { ok: true, already: true };
+    }
+    return { ok: false, reason: 'order-not-payable', status: order.status };
+  }
 
   // mark first so a concurrent retry cannot start a second fulfilment
   const claimed = await Order.findOneAndUpdate(
@@ -945,7 +951,14 @@ router.get('/payment/return', async (req, res) => {
 router.get('/payment/ipn', async (req, res) => {
   // no session here — it is a server-to-server notice
   const result = await settleFromCallback(req.query, 'ipn', null);
-  res.json({ RspCode: result.reason === 'invalid-signature' ? '97' : '00', Message: result.reason || result.status, ...result });
+  const rspCode = result.ok ? '00' : ({
+    'invalid-signature': '97',
+    'amount-mismatch': '04',
+    'unknown-payment': '01',
+    'order-missing': '01',
+    'already-settled': '02',
+  }[result.reason] || '99');
+  res.json({ RspCode: rspCode, Message: result.reason || result.status, ...result });
 });
 
 router.get('/payment/:gatewayOrderId', needLogin, async (req, res) => {
@@ -963,6 +976,7 @@ router.get('/payment/:gatewayOrderId', needLogin, async (req, res) => {
 function withPlainKeys(order) {
   const plainById = {};
   (order.items || []).forEach((it) => (it.keyIds || []).forEach((k) => {
+    if (!k || k.status !== 'sold') return;
     try { plainById[String(k._id)] = decryptKey(k.codeEnc); } catch { plainById[String(k._id)] = '(undecryptable)'; }
   }));
   return plainById;
@@ -989,6 +1003,8 @@ router.post('/orders/:id/cancel', needLogin, async (req, res) => {
   const order = await Order.findOne({ _id: req.params.id, user: req.session.user._id });
   if (!order) return res.status(404).json({ error: 'Order not found' });
   if (order.status !== 'pending') return res.status(400).json({ error: `Order is ${order.status}; only pending orders can be cancelled.` });
+  const livePayment = await Payment.findOne({ order: order._id, status: { $in: ['pending', 'success'] } }).select('_id status').lean();
+  if (livePayment) return res.status(409).json({ error: 'A payment is already in progress for this order. Finish or cancel it at the gateway first.' });
   order.status = 'cancelled';
   await order.save();
   res.json({ ok: true, status: order.status });
@@ -1118,6 +1134,7 @@ router.post('/users/me', needLogin, async (req, res) => {
   if (req.body.phone !== undefined) patch.phone = String(req.body.phone).slice(0, 20);
   if (req.body.favoriteGenres !== undefined) patch['preferences.favoriteGenres'] = (Array.isArray(req.body.favoriteGenres) ? req.body.favoriteGenres : String(req.body.favoriteGenres).split(',')).map((s) => String(s).trim()).filter(Boolean).slice(0, 10);
   if (req.body.matureFilter !== undefined) patch['preferences.matureFilter'] = !!req.body.matureFilter;
+  if (!Object.keys(patch).length) return res.status(400).json({ error: 'Nothing to update.' });
   await User.updateOne({ _id: req.session.user._id }, patch);
   res.json({ ok: true });
 });
@@ -1216,9 +1233,20 @@ router.post('/dev/payout', needDev, async (req, res) => {
   const meU = await User.findById(req.session.user._id);
   const amount = Number(meU.devProfile?.balanceOwed || 0);
   if (amount < 10) return res.status(400).json({ error: 'Minimum $10 payout.' });
-  await Payout.create({ developer: meU._id, amount });
-  meU.devProfile.balanceOwed = 0;
-  await meU.save();
+  /* Claim the balance atomically: two parallel requests must not both read the
+     same amount and create two payouts. */
+  const claimed = await User.findOneAndUpdate(
+    { _id: meU._id, 'devProfile.balanceOwed': { $gte: amount } },
+    { $inc: { 'devProfile.balanceOwed': -amount } },
+    { new: true },
+  );
+  if (!claimed) return res.status(409).json({ error: 'Payout balance changed; refresh and try again.' });
+  try {
+    await Payout.create({ developer: meU._id, amount });
+  } catch (e) {
+    await User.updateOne({ _id: meU._id }, { $inc: { 'devProfile.balanceOwed': amount } });
+    throw e;
+  }
   res.json({ ok: true, amount, status: 'pending' });
 });
 
@@ -1437,6 +1465,7 @@ router.post('/admin/users/:id', needAdmin, async (req, res) => {
     const dup = await User.findOne({ email: patch.email, _id: { $ne: u._id } }).select('_id').lean();
     if (dup) return res.status(409).json({ error: 'That email is already used.' });
   }
+  if (!Object.keys(patch).length) return res.status(400).json({ error: 'Nothing to update.' });
   await User.updateOne({ _id: u._id }, { $set: patch });
   res.json({ ok: true });
 });
@@ -1829,11 +1858,13 @@ router.post('/auth/google', async (req, res) => {
   try {
     const { idToken } = req.body;
     if (!idToken) return res.status(400).json({ error: 'Missing ID token.' });
+    const conf = process.env.GOOGLE_CLIENT_ID;
+    if (!conf) return res.status(503).json({ error: 'Google login is not configured on this server.' });
     const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
     const info = await r.json().catch(() => ({}));
     if (!r.ok || !info.email) return res.status(401).json({ error: 'Invalid Google token.' });
-    const conf = process.env.GOOGLE_CLIENT_ID;
-    if (conf && info.aud !== conf) return res.status(401).json({ error: 'Token audience mismatch.' });
+    if (info.aud !== conf) return res.status(401).json({ error: 'Token audience mismatch.' });
+    if (String(info.email_verified) !== 'true') return res.status(401).json({ error: 'Google email is not verified.' });
     const bcrypt = require('bcryptjs');
     const crypto = require('crypto');
     let user = await User.findOne({ email: String(info.email).toLowerCase() });
@@ -1850,6 +1881,7 @@ router.post('/auth/google', async (req, res) => {
       user.avatar = String(info.picture).slice(0, 500);
       await user.save();
     }
+    if (user.isBanned) return res.status(403).json({ error: 'This account is banned.' });
     req.session.user = { _id: user._id, username: user.username, role: user.role, email: user.email, avatar: user.avatar || '' };
     res.json({ user: me(req) });
   } catch (e) { res.status(400).json({ error: e.message }); }

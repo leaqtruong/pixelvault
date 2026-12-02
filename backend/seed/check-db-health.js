@@ -15,7 +15,10 @@ const B = 'http://127.0.0.1:3000';
   await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 8000 });
   const db = mongoose.connection.db;
   ok('driver connects', mongoose.connection.readyState === 1, 'readyState=' + mongoose.connection.readyState + ' (1 = connected)');
-  ok('connected database name', mongoose.connection.name === 'pixelvault', '"' + mongoose.connection.name + '"');
+  const expectedDb = (() => {
+    try { return new URL(process.env.MONGO_URI).pathname.replace(/^\//, '') || 'pixelvault'; } catch { return 'pixelvault'; }
+  })();
+  ok('connected database name', mongoose.connection.name === expectedDb, '"' + mongoose.connection.name + '"');
 
   const colls = await db.listCollections().toArray();
   ok('collections exist', colls.length > 0, colls.length + ': ' + colls.map((c) => c.name).sort().join(', '));

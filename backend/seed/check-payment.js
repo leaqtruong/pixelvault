@@ -6,6 +6,15 @@
  */
 require('dotenv').config();
 
+/* This suite clears orders, payments and game keys in the database named by
+ * MONGO_URI so it can start from a known state. That is never safe to do to a
+ * store with real demo data by accident, so require an explicit flag. */
+if (!process.argv.includes('--destructive')) {
+  console.error('Refusing to run: this suite deletes orders, payments and game keys in MONGO_URI.');
+  console.error('Re-run with --destructive when you are sure that database is disposable.');
+  process.exit(1);
+}
+
 /* These tests exercise the settlement logic against the local sandbox driver:
  * the fake gateway page, the tampering checks, the redirect home. Pointing them
  * at a store configured for the real VNPay host would send every request to an

@@ -51,9 +51,6 @@ export function Login({ onLogin }) {
       </div>
       {googleId ? (
         <>
-          <div className="row" style={{ alignItems: 'center', margin: '14px 0' }}>
-            <div className="rail-sep" style={{ flex: 1 }} /><span className="tiny">or</span><div className="rail-sep" style={{ flex: 1 }} />
-          </div>
           <div id="pv-google-btn" style={{ display: 'flex', justifyContent: 'center' }} />
         </>
       ) : (

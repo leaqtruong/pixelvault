@@ -61,7 +61,7 @@ export function GameDetail({ me }) {
   };
   const add = async (edition) => {
     try { await api('/cart/add', { method: 'POST', body: { gameId: game._id, edition } }); toast('Added to cart'); nav('/cart'); }
-    catch (e) { setErr(e.message); toast(e.message, 'err'); }
+    catch (e) { toast(e.message, 'err'); }
   };
   const wish = async () => {
     try { await api(`/games/${game._id}/wishlist`, { method: 'POST' }); toast('Wishlist updated'); }

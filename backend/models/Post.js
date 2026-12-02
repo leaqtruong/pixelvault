@@ -21,4 +21,8 @@ const postSchema = new mongoose.Schema({
   replies: [replySchema]
 }, { timestamps: true });
 
+postSchema.index({ game: 1, createdAt: -1 });
+postSchema.index({ author: 1 });
+postSchema.index({ pinned: -1, createdAt: -1 });
+
 module.exports = mongoose.model('Post', postSchema);

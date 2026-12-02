@@ -387,6 +387,26 @@ Key chỉ được tạo khi một đơn `paid` được fulfilment; `codeEnc` v
 - **Seed**: 3 tài khoản demo, 12 toy, 14 review, 1 bài forum.
 - **Ảnh**: đã nhập vào GridFS (394 file), phục vụ qua `/api/media/:id` — không hotlink.
 
+## 1.7 Sơ đồ ERD
+
+Bốn sơ đồ dưới đây trình bày quan hệ giữa các collection chính trong MongoDB. Mỗi hình chữ nhật là một collection, các oval là thuộc tính (ghi rõ khoá chính PK và khoá ngoại FK), hình thoi là quan hệ kèm bản số 1–N. Các collection hỗ trợ còn lại được liệt kê trong §1.3.
+
+![ERD nhóm người dùng – đơn hàng – thanh toán – key](erds/erd_chen_1.png)
+
+*Hình 1.1. ERD nhóm người dùng – đơn hàng – thanh toán – key.*
+
+![ERD nhóm danh mục – thể loại – tag – merchandise](erds/erd_chen_2.png)
+
+*Hình 1.2. ERD nhóm danh mục – thể loại – tag – merchandise.*
+
+![ERD nhóm cộng đồng – đánh giá – diễn đàn](erds/erd_chen_3.png)
+
+*Hình 1.3. ERD nhóm cộng đồng – đánh giá – diễn đàn.*
+
+![ERD nhóm giỏ hàng – đơn hàng](erds/erd_chen_4.png)
+
+*Hình 1.4. ERD nhóm giỏ hàng – đơn hàng.*
+
 ---
 
 # PHẦN 2 — CÁC CHỨC NĂNG

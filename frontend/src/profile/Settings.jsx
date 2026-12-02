@@ -5,6 +5,11 @@ import { useToast, ImageUpload } from '../components.jsx';
 
 export function Settings({ me, onMe, theme, onTheme }) {
   const [msg, setMsg] = useState('');
+  const [prefs, setPrefs] = useState(null);
+  useEffect(() => {
+    if (!me?.username) { setPrefs({}); return; }
+    api('/users/' + me.username).then((d) => setPrefs(d.user?.preferences || {})).catch(() => setPrefs({}));
+  }, [me]);
   const savePrefs = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -23,11 +28,11 @@ export function Settings({ me, onMe, theme, onTheme }) {
         </div>
       </div>
       <div className="panel"><h3>Content preferences</h3>
-        {me ? <form onSubmit={savePrefs} style={{ display: 'grid', gap: 8 }}>
-          <input name="favoriteGenres" placeholder="Favorite genres (comma separated)" />
-          <label className="tiny"><input type="checkbox" name="matureFilter" /> Hide mature titles</label>
+        {me ? (prefs ? <form onSubmit={savePrefs} style={{ display: 'grid', gap: 8 }}>
+          <input name="favoriteGenres" defaultValue={(prefs.favoriteGenres || []).join(', ')} placeholder="Favorite genres (comma separated)" />
+          <label className="tiny"><input type="checkbox" name="matureFilter" defaultChecked={!!prefs.matureFilter} /> Hide mature titles</label>
           <button className="cta-btn sm">Save</button>
-        </form> : <p className="tiny"><Link to="/login">Login</Link> to save preferences.</p>}
+        </form> : <p className="tiny">Loading preferences…</p>) : <p className="tiny"><Link to="/login">Login</Link> to save preferences.</p>}
         {msg && <p className="tiny">{msg}</p>}
       </div>
     </div>

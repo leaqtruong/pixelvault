@@ -224,7 +224,7 @@ function Sidebar({ me, theme, onTheme, collapsed, onToggle, cartCount = 0 }) {
               <button className={'ghost-btn sm' + (mature ? ' current' : '')} onClick={flipMature}
                 title="Hides only titles rated M or AO. Titles without an age rating stay visible."
                 style={{ marginTop: 8 }}>
-                {mature ? 'Showing all' : 'Hide M and AO'}
+                {mature ? 'Mature titles hidden' : 'Mature titles shown'}
               </button>
             )}
             <div className="rail-links" style={{ marginTop: 'var(--s3)' }}>

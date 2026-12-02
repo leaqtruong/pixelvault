@@ -7,7 +7,7 @@ const crypto = require('crypto');
    key inventory under a value published in the repository, and rotating it
    later would orphan every stored key. Fail loudly instead. */
 function secretKey() {
-  const raw = process.env.KEY_ENCRYPTION_SECRET || process.env.SESSION_SECRET;
+  const raw = process.env.KEY_ENCRYPTION_SECRET;
   if (!raw) {
     throw new Error(
       'KEY_ENCRYPTION_SECRET is not set. Copy .env.example to .env and give it a ' +
