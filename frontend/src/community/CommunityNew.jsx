@@ -6,6 +6,8 @@ import { useToast, ImageUpload } from '../components.jsx';
 export function CommunityNew() {
   const nav = useNavigate();
   const [err, setErr] = useState('');
+  const [boards, setBoards] = useState([]);
+  useEffect(() => { api('/community').then((d) => setBoards(d.boards || [])).catch(() => {}); }, []);
   const submit = async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -13,7 +15,7 @@ export function CommunityNew() {
     catch (er) { setErr(er.message); }
   };
   return <><h1>New post</h1><form className="panel" onSubmit={submit} style={{ display: 'grid', gap: 10 }}>
-    <select name="board"><option>general</option><option>lfg</option><option>guides</option><option>support</option><option>deals</option></select>
+    <select name="board">{boards.length ? boards.map((b) => <option key={b.slug} value={b.slug}>{b.name}</option>) : <option value="general">General</option>}</select>
     <input name="title" placeholder="Title" required /><textarea name="body" placeholder="Body" required /><button className="cta-btn">Post</button></form>{err && <p className="err">{err}</p>}</>;
 }
 

@@ -10,8 +10,8 @@ PixelVault là cửa hàng game số + merch vật lý, gồm React SPA, Node/Ex
 
 - Hệ quản trị: **MongoDB**, truy cập qua **Mongoose** (database `pixelvault`).
 - Dữ liệu nghiệp vụ nằm trong 21 collection: 10 collection gốc (`users`, `games`, `genres`, `toys`, `gamekeys`, `orders`, `payments`, `posts`, `reviews`, `payouts`) và 11 collection chuẩn hoá bổ sung (`carts`, `cartitems`, `wishlists`, `addresses`, `shipments`, `coupons`, `notifications`, `auditlogs`, `media_assets`, `tags`, `boards`).
-- Ngoài ra: GridFS `images.files` / `images.chunks` (ảnh game, toy).
-- Quan hệ dùng `ObjectId` + `ref`; dữ liệu con (thư viện, địa chỉ, item đơn hàng, reply) được nhúng trực tiếp trong document cha.
+- Ngoài ra: `media_assets` lưu metadata ảnh; ảnh catalog tham chiếu URL ngoài (Google Drive), GridFS chỉ là fallback.
+- Quan hệ dùng `ObjectId` + `ref`; giỏ hàng, wishlist và sổ địa chỉ có collection riêng (`carts`, `cartitems`, `wishlists`, `addresses`); thư viện, item đơn hàng và reply vẫn được nhúng trong document cha.
 
 ## 1.2 Biểu đồ class
 
@@ -188,7 +188,7 @@ classDiagram
 | Phân loại | `genres[]`, `tags[]`, `platforms[]`, `features[]`/`categories[]`, `contentWarnings[]` |
 | Giá | `price`, `discountPct` (0–90), `physical` (enabled, price, stock, weightLb, warehouse) |
 | Kỹ thuật số | `steamAppId` (mã nguồn tham chiếu), `digitalSku`, `systemReq` (minimum/recommended/lines/specs), `languages`, `languageList[]`, `deckVerified` |
-| Media | `coverImage`, `screenshots[]` (URL `/api/media/<id>` từ GridFS) |
+| Media | `coverImage`, `screenshots[]` (URL ngoài Google Drive; `/api/media/<id>` là GridFS fallback) |
 | Thống kê | `stats.views/unitsDigital/unitsPhysical/revenueGross/reviewSum/reviewCount/keysSold` |
 | Trạng thái | `status` (`draft`/`pending`/`published`/`delisted`), `featured`, `releaseDate` |
 
@@ -222,18 +222,17 @@ Số liệu dưới đây lấy từ database demo đang chạy.
 
 | Collection | Số document | Vai trò |
 |---|---:|---|
-| `users` | 8 | 5 user, 2 developer, 1 admin (gồm tài khoản demo và test) |
+| `users` | 5 | Tài khoản demo (user, developer, admin) |
 | `games` | 74 | Catalog game đã nhập và lưu trong MongoDB |
 | `toys` | 12 | Merch vật lý (plush, figure, …) |
 | `reviews` | 14 | Đánh giá của người dùng |
 | `posts` | 1 | Bài cộng đồng |
-| `orders` | 4 | 1 đơn `paid`, 3 đơn `cancelled` từ luồng thanh toán demo |
+| `orders` | 3 | 2 đơn `paid`, 1 đơn `cancelled` từ luồng thanh toán demo |
 | `gamekeys` | 1 | Key demo đã cấp cho đơn `paid` |
-| `payments` | 4 | 1 giao dịch `success`, 3 giao dịch `pending` |
-| `genres` | 14 | Thể loại dùng cho bộ lọc cửa hàng |
+| `payments` | 3 | 2 giao dịch `success`, 1 giao dịch `failed` |
+| `genres` | 18 | Thể loại dùng cho bộ lọc cửa hàng |
 | `payouts` | 0 | Yêu cầu rút tiền của developer |
-| `images.files` | 394 | Ảnh trong GridFS |
-| `images.chunks` | 744 | Các chunk nhị phân của ảnh |
+| `media_assets` | 385 | Metadata ảnh; URL trỏ Google Drive |
 
 ### Ví dụ document
 
@@ -385,7 +384,7 @@ Key chỉ được tạo khi một đơn `paid` được fulfilment; `codeEnc` v
 - **Catalog**: metadata cửa hàng (tên, mô tả, thể loại, tags, giá, ngày phát hành, system requirements, ngôn ngữ, ảnh bìa) được nhập một lần và lưu trong MongoDB; runtime chỉ đọc database, không gọi dịch vụ ngoài.
 - **VNPay sandbox**: callback thanh toán có chữ ký HMAC-SHA512.
 - **Seed**: 3 tài khoản demo, 12 toy, 14 review, 1 bài forum.
-- **Ảnh**: đã nhập vào GridFS (394 file), phục vụ qua `/api/media/:id` — không hotlink.
+- **Ảnh**: metadata nằm trong `media_assets`; file thật trên Google Drive, phục vụ bằng URL ngoài; `/api/media/:id` là GridFS fallback.
 
 ## 1.7 Sơ đồ ERD
 
@@ -504,7 +503,7 @@ sequenceDiagram
 ![Cart](screens/11-cart.png)
 
 **Luồng xử lý:**
-1. Giỏ lưu trong **session** (`req.session.cart`), không phải collection riêng.
+1. Giỏ lưu trong **`carts`/`cartitems`**; khách dùng `guestKey`, người dùng đăng nhập dùng `user`.
 2. `GET /api/cart` — làm mới title/ảnh/giá/tồn kho từ `Game`/`Toy`; xoá item nếu sản phẩm đã biến mất.
 3. `POST /api/cart/add` — kiểm tra edition (digital/physical), tồn kho physical/toy; digital không có tồn kho vì key cấp khi thanh toán.
 4. `POST /api/cart/qty` — tăng/giảm số lượng có kiểm tra tồn kho.
@@ -675,15 +674,15 @@ sequenceDiagram
 3. `POST /api/users/me/addresses` / `DELETE /api/users/me/addresses/:id` — quản lý sổ địa chỉ.
 4. `preferences.matureFilter` ảnh hưởng trực tiếp tới `GET /api/games`.
 
-## 2.18 Media (GridFS)
+## 2.18 Media (URL ngoài / GridFS fallback)
 
-**Giao diện:** ảnh trong mọi card/detail; URL dạng `/api/media/<fileId>`.
+**Giao diện:** ảnh trong mọi card/detail; URL trỏ Google Drive (hoặc `/api/media/<fileId>` khi dùng GridFS fallback).
 
 **Luồng xử lý:**
-1. `seed/migrate-images-to-gridfs.js` nhập ảnh catalog vào bucket `images` của GridFS.
-2. Document game/toy lưu URL nội bộ `/api/media/<id>` thay vì hotlink.
-3. `GET /api/media/:id` mở `GridFSBucket.openDownloadStream`, set `Content-Type` + cache `immutable`.
-4. Ảnh không nằm trên filesystem; backup MongoDB là đủ.
+1. Ảnh catalog được export và upload lên Google Drive; `media_assets` giữ metadata + URL.
+2. Document game/toy lưu URL ngoài thay vì blob trong MongoDB.
+3. `GET /api/media/:id` vẫn mở `GridFSBucket.openDownloadStream` cho ảnh cũ/fallback.
+4. Ảnh không nằm trong DB; backup MongoDB nhẹ và không chứa blob.
 
 ## 2.19 App Android
 

@@ -10,6 +10,16 @@ const Review = require('../models/Review');
 const Post = require('../models/Post');
 const Payment = require('../models/Payment');
 const Payout = require('../models/Payout');
+const Cart = require('../models/Cart');
+const CartItem = require('../models/CartItem');
+const Wishlist = require('../models/Wishlist');
+const Address = require('../models/Address');
+const Shipment = require('../models/Shipment');
+const AuditLog = require('../models/AuditLog');
+const MediaAsset = require('../models/MediaAsset');
+const Board = require('../models/Board');
+const Notification = require('../models/Notification');
+const Tag = require('../models/Tag');
 const mongoose = require('mongoose');
 const crypto = require('crypto');
 const { decryptKey } = require('../lib/keyCrypto');
@@ -153,6 +163,7 @@ router.post('/auth/register', async (req, res) => {
     const passwordHash = await bcrypt.hash(password, 10);
     const user = await User.create({ username, email: String(email).toLowerCase(), passwordHash });
     req.session.user = { _id: user._id, username: user.username, role: user.role, email: user.email, avatar: user.avatar || '' };
+    await mergeGuestCart(req);
     res.json({ user: me(req) });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -180,6 +191,7 @@ router.post('/auth/login', async (req, res) => {
     if (user.isBanned) return res.status(403).json({ error: 'Account suspended. Contact support.' });
     loginLimiter.clear(req, email);
     req.session.user = { _id: user._id, username: user.username, role: user.role, email: user.email, avatar: user.avatar || '' };
+    await mergeGuestCart(req);
     res.json({ user: me(req) });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -310,12 +322,17 @@ router.get('/games/:slug', async (req, res) => {
 });
 
 router.post('/games/:id/wishlist', needLogin, async (req, res) => {
+  if (!isObjectId(req.params.id)) return res.status(404).json({ error: 'Game not found' });
+  const g = await Game.findOne({ _id: req.params.id, status: 'published' }).select('_id').lean();
+  if (!g) return res.status(404).json({ error: 'Game not found' });
   const user = await User.findById(req.session.user._id);
-  const gid = req.params.id;
+  const gid = g._id;
   const list = Array.isArray(user.wishlist) ? user.wishlist : [];
   const has = list.map(String).includes(String(gid));
   user.wishlist = has ? list.filter((x) => String(x) !== String(gid)) : [...list, gid];
   await user.save();
+  if (has) await Wishlist.deleteOne({ user: user._id, kind: 'game', refId: gid });
+  else await Wishlist.updateOne({ user: user._id, kind: 'game', refId: gid }, { $setOnInsert: { user: user._id, kind: 'game', refId: gid } }, { upsert: true });
   res.json({ wishlisted: !has });
 });
 
@@ -357,12 +374,17 @@ router.get('/toys/:slug', async (req, res) => {
 });
 
 router.post('/toys/:id/wishlist', needLogin, async (req, res) => {
+  if (!isObjectId(req.params.id)) return res.status(404).json({ error: 'Collectible not found' });
+  const t = await Toy.findOne({ _id: req.params.id, status: 'published' }).select('_id').lean();
+  if (!t) return res.status(404).json({ error: 'Collectible not found' });
   const user = await User.findById(req.session.user._id);
-  const tid = req.params.id;
+  const tid = t._id;
   const list = Array.isArray(user.toyWishlist) ? user.toyWishlist : [];
   const has = list.map(String).includes(String(tid));
   user.toyWishlist = has ? list.filter((x) => String(x) !== String(tid)) : [...list, tid];
   await user.save();
+  if (has) await Wishlist.deleteOne({ user: user._id, kind: 'toy', refId: tid });
+  else await Wishlist.updateOne({ user: user._id, kind: 'toy', refId: tid }, { $setOnInsert: { user: user._id, kind: 'toy', refId: tid } }, { upsert: true });
   res.json({ wishlisted: !has });
 });
 
@@ -410,106 +432,209 @@ router.get('/deals', async (req, res) => {
 });
 
 // ---------- cart ----------
-const getCart = (req) => { if (!req.session.cart) req.session.cart = []; return req.session.cart; };
+/* The cart lives in MongoDB, not in the session cookie. A signed-in user owns
+ * one cart (Cart.user); a guest owns one keyed by a random token that the
+ * cookie keeps (Cart.guestKey). The cookie therefore carries identity only, so
+ * a large basket can never push the session past the 4 KB cookie limit. */
+function guestKey(req) {
+  if (!req.session.guestCartKey) req.session.guestCartKey = crypto.randomBytes(16).toString('hex');
+  return req.session.guestCartKey;
+}
+
+async function cartFor(req, create = true) {
+  if (req.session.user) {
+    let cart = await Cart.findOne({ user: req.session.user._id });
+    if (!cart && create) cart = await Cart.create({ user: req.session.user._id, status: 'active' });
+    if (cart && cart.status === 'converted') { cart.status = 'active'; await cart.save(); }
+    return cart;
+  }
+  const key = req.session.guestCartKey || (create ? guestKey(req) : null);
+  if (!key) return null;
+  let cart = await Cart.findOne({ guestKey: key });
+  if (!cart && create) cart = await Cart.create({ guestKey: key, status: 'active' });
+  if (cart && cart.status === 'converted') { cart.status = 'active'; await cart.save(); }
+  return cart;
+}
+
+async function syncCartHeader(cart) {
+  if (!cart) return;
+  const rows = await CartItem.find({ cart: cart._id }).select('qty unitPrice').lean();
+  cart.itemCount = rows.reduce((s, i) => s + (i.qty || 0), 0);
+  cart.subtotal = +rows.reduce((s, i) => s + (i.unitPrice || 0) * (i.qty || 0), 0).toFixed(2);
+  cart.lastActivityAt = new Date();
+  await cart.save();
+}
+
+/* Re-read the live catalogue on every read: prices, covers and stock can move,
+ * and a product that was delisted must disappear instead of being charged. */
+async function cartItems(cart) {
+  if (!cart) return [];
+  const docs = await CartItem.find({ cart: cart._id }).lean();
+  const results = await Promise.all(docs.map(async (d) => {
+    let title = d.title, coverImage = d.coverImage, unitPrice = d.unitPrice, weightLb = d.weightLb, stock;
+    if (d.kind === 'toy') {
+      const t = await Toy.findById(d.refId).lean();
+      if (!t || t.status !== 'published') return null;
+      title = t.title; coverImage = t.coverImage; unitPrice = t.price; weightLb = t.weightLb || 1; stock = t.stock;
+    } else {
+      const g = await Game.findById(d.refId).lean();
+      if (!g || g.status !== 'published') return null;
+      title = g.title; coverImage = g.coverImage;
+      unitPrice = d.edition === 'physical' ? (g.physical.price || g.price + 15) : +(g.price * (1 - g.discountPct / 100)).toFixed(2);
+      weightLb = d.edition === 'physical' ? (g.physical.weightLb || 0.5) : 0;
+      if (d.edition === 'physical') stock = g.physical.stock;
+    }
+    const key = d.kind === 'toy' ? `toy:${d.refId}` : `game:${d.refId}:${d.edition}`;
+    if (key !== d.key || title !== d.title || coverImage !== d.coverImage || unitPrice !== d.unitPrice || weightLb !== d.weightLb) {
+      await CartItem.updateOne({ _id: d._id }, { $set: { key, title, coverImage, unitPrice, weightLb } });
+    }
+    return {
+      key, kind: d.kind,
+      ...(d.kind === 'toy' ? { toyId: String(d.refId) } : { gameId: String(d.refId) }),
+      title, coverImage, edition: d.edition, qty: d.qty, unitPrice, weightLb,
+      ...(stock !== undefined ? { stock } : {}),
+    };
+  }));
+  const live = results.filter(Boolean);
+  if (live.length !== docs.length) {
+    const keep = new Set(live.map((i) => i.key));
+    const dead = docs.filter((d) => !keep.has(d.kind === 'toy' ? `toy:${d.refId}` : `game:${d.refId}:${d.edition}`)).map((d) => d._id);
+    if (dead.length) await CartItem.deleteMany({ _id: { $in: dead } });
+  }
+  await syncCartHeader(cart);
+  return live;
+}
+
+async function cartState(req) {
+  const cart = await cartFor(req);
+  const items = await cartItems(cart);
+  return { cart, items };
+}
+
+async function clearUserCart(userId) {
+  const cart = await Cart.findOne({ user: userId });
+  if (!cart) return;
+  await CartItem.deleteMany({ cart: cart._id });
+  cart.status = 'converted';
+  cart.itemCount = 0;
+  cart.subtotal = 0;
+  cart.lastActivityAt = new Date();
+  await cart.save();
+}
+
+/* A guest's basket must survive sign-in. Move the lines into the buyer's cart
+ * and delete the anonymous header; the cookie keeps only the user id after. */
+async function mergeGuestCart(req) {
+  if (!req.session.user || !req.session.guestCartKey) return;
+  const guest = await Cart.findOne({ guestKey: req.session.guestCartKey });
+  if (!guest) { delete req.session.guestCartKey; return; }
+  const target = await cartFor(req);
+  const rows = await CartItem.find({ cart: guest._id }).lean();
+  await Promise.all(rows.map(async (it) => {
+    const existing = await CartItem.findOne({ cart: target._id, kind: it.kind, refId: it.refId, edition: it.edition });
+    if (existing) {
+      existing.qty = Math.min(9, existing.qty + it.qty);
+      await existing.save();
+    } else {
+      await CartItem.create({
+        cart: target._id, user: req.session.user._id, key: it.key, kind: it.kind, refId: it.refId,
+        title: it.title, coverImage: it.coverImage, edition: it.edition, unitPrice: it.unitPrice, qty: Math.min(9, it.qty), weightLb: it.weightLb,
+      });
+    }
+  }));
+  await CartItem.deleteMany({ cart: guest._id });
+  await Cart.deleteOne({ _id: guest._id });
+  delete req.session.guestCartKey;
+  await syncCartHeader(target);
+}
+
+async function audit(req, action, entity = '', entityId = '', meta = {}) {
+  try {
+    await AuditLog.create({ actor: req.session?.user?._id || null, action, entity, entityId: String(entityId || ''), meta, ip: req.ip || '' });
+  } catch {}
+}
 
 router.get('/cart', async (req, res) => {
   await consumeCartClear(req);
-  const items = getCart(req);
-  const dead = [];
-  for (const i of items) {
-    if ((i.kind || 'game') === 'toy') {
-      const t = await Toy.findById(i.toyId).lean();
-      if (t) {
-        i.title = t.title; i.slug = t.slug; i.coverImage = t.coverImage;
-        i.unitPrice = t.price; i.weightLb = t.weightLb || 1.0; i.stock = t.stock;
-      } else dead.push(i.key);
-    } else {
-      const g = await Game.findById(i.gameId).lean();
-      if (g) {
-        i.title = g.title; i.slug = g.slug; i.coverImage = g.coverImage;
-        i.unitPrice = i.edition === 'physical' ? g.physical.price || g.price + 15 : +(g.price * (1 - g.discountPct / 100)).toFixed(2);
-        i.weightLb = i.edition === 'physical' ? g.physical.weightLb || 0.5 : 0;
-        /* A digital key is obtained from the supplier when the order is
-           fulfilled, so it has no stock. Reporting physical.stock here showed
-           "0 in stock" for every downloadable game. */
-        if (i.edition === 'physical') i.stock = g.physical.stock;
-        else delete i.stock;
-      } else dead.push(i.key);
-    }
-  }
-  // drop entries whose product vanished from the catalog
-  for (const k of dead) req.session.cart = req.session.cart.filter((x) => x.key !== k);
-  const live = getCart(req);
-  res.json({ items: live, subtotal: +live.reduce((s, i) => s + (Number(i.unitPrice) || 0) * i.qty, 0).toFixed(2) });
+  const { items } = await cartState(req);
+  res.json({ items, subtotal: +items.reduce((s, i) => s + (i.unitPrice || 0) * i.qty, 0).toFixed(2) });
 });
 
 router.post('/cart/add', async (req, res) => {
   await consumeCartClear(req);
   const { gameId, toyId, edition = 'digital', qty = 1 } = req.body;
-  const items = getCart(req);
+  const cart = await cartFor(req);
+  if (!cart) return res.status(500).json({ error: 'Could not create a cart.' });
   const qtyWanted = Math.trunc(Number(qty));
-  if (!Number.isFinite(qtyWanted) || qtyWanted < 1) {
-    return res.status(400).json({ error: 'Quantity must be at least 1.' });
-  }
+  if (!Number.isFinite(qtyWanted) || qtyWanted < 1) return res.status(400).json({ error: 'Quantity must be at least 1.' });
+  const count = await CartItem.countDocuments({ cart: cart._id });
   if (toyId) {
     const t = await Toy.findById(toyId);
     if (!t || t.status !== 'published') return res.status(404).json({ error: 'Collectible not found' });
-    const key = `toy:${toyId}`;
-    const found = items.find((i) => i.key === key);
-    if (!found && items.length >= 20) return res.status(400).json({ error: 'Cart is full (20 items). Checkout or remove an item.' });
-    const nextQty = (found ? found.qty : 0) + qtyWanted;
+    const existing = await CartItem.findOne({ cart: cart._id, kind: 'toy', refId: t._id, edition: 'physical' });
+    if (!existing && count >= 20) return res.status(400).json({ error: 'Cart is full (20 items). Checkout or remove an item.' });
+    const nextQty = (existing ? existing.qty : 0) + qtyWanted;
     if (nextQty > 9) return res.status(400).json({ error: 'At most 9 units of one item.' });
     if (nextQty > (t.stock || 0)) return res.status(400).json({ error: `Only ${t.stock} left in stock.` });
-    if (found) found.qty = nextQty;
-    else items.push({ key, kind: 'toy', toyId: String(t._id), title: t.title, coverImage: t.coverImage, edition: 'physical', qty: qtyWanted, unitPrice: t.price, weightLb: t.weightLb || 1.0 });
-    return res.json({ ok: true, items });
+    if (existing) {
+      existing.qty = nextQty; existing.title = t.title; existing.coverImage = t.coverImage;
+      existing.unitPrice = t.price; existing.weightLb = t.weightLb || 1; existing.key = `toy:${t._id}`;
+      await existing.save();
+    } else {
+      await CartItem.create({ cart: cart._id, user: req.session.user?._id || null, key: `toy:${t._id}`, kind: 'toy', refId: t._id, title: t.title, coverImage: t.coverImage, edition: 'physical', unitPrice: t.price, qty: qtyWanted, weightLb: t.weightLb || 1 });
+    }
+    await syncCartHeader(cart);
+    return res.json({ ok: true, items: await cartItems(cart) });
   }
   const g = await Game.findById(gameId);
   if (!g || g.status !== 'published') return res.status(404).json({ error: 'Game not found' });
-  const key = `game:${gameId}:${edition}`;
-  const found = items.find((i) => i.key === key);
-  if (!found && items.length >= 20) return res.status(400).json({ error: 'Cart is full (20 items). Checkout or remove an item.' });
-  const nextQty = (found ? found.qty : 0) + qtyWanted;
+  const existing = await CartItem.findOne({ cart: cart._id, kind: 'game', refId: g._id, edition });
+  if (!existing && count >= 20) return res.status(400).json({ error: 'Cart is full (20 items). Checkout or remove an item.' });
+  const nextQty = (existing ? existing.qty : 0) + qtyWanted;
   if (nextQty > 9) return res.status(400).json({ error: 'At most 9 units of one item.' });
-  if (edition === 'physical' && (!g.physical.enabled || g.physical.stock < nextQty)) {
-    return res.status(400).json({ error: 'Physical edition out of stock.' });
-  }
-  // A digital key is fetched from the supplier when the order is fulfilled, so
-  // there is no stock to check here. Only the price decides whether it is a
-  // keyed product at all.
+  if (edition === 'physical' && (!g.physical.enabled || g.physical.stock < nextQty)) return res.status(400).json({ error: 'Physical edition out of stock.' });
   const unitPrice = edition === 'physical' ? g.physical.price || g.price + 15 : +(g.price * (1 - g.discountPct / 100)).toFixed(2);
-  if (found) found.qty = nextQty;
-  else items.push({ key, kind: 'game', gameId: String(g._id), title: g.title, coverImage: g.coverImage, edition, qty: qtyWanted, unitPrice, weightLb: edition === 'physical' ? g.physical.weightLb || 0.5 : 0 });
-  res.json({ ok: true, items });
+  const weightLb = edition === 'physical' ? (g.physical.weightLb || 0.5) : 0;
+  const key = `game:${g._id}:${edition}`;
+  if (existing) {
+    existing.qty = nextQty; existing.title = g.title; existing.coverImage = g.coverImage;
+    existing.unitPrice = unitPrice; existing.weightLb = weightLb; existing.key = key;
+    await existing.save();
+  } else {
+    await CartItem.create({ cart: cart._id, user: req.session.user?._id || null, key, kind: 'game', refId: g._id, title: g.title, coverImage: g.coverImage, edition, unitPrice, qty: qtyWanted, weightLb });
+  }
+  await syncCartHeader(cart);
+  res.json({ ok: true, items: await cartItems(cart) });
 });
 
-router.post('/cart/remove', (req, res) => {
-  req.session.cart = getCart(req).filter((i) => i.key !== req.body.key);
-  res.json({ ok: true, items: req.session.cart });
+router.post('/cart/remove', async (req, res) => {
+  const cart = await cartFor(req);
+  if (!cart) return res.json({ ok: true, items: [] });
+  await CartItem.deleteOne({ cart: cart._id, key: String(req.body.key || '') });
+  await syncCartHeader(cart);
+  res.json({ ok: true, items: await cartItems(cart) });
 });
 
 router.post('/cart/qty', async (req, res) => {
-  const items = getCart(req);
-  const item = items.find((i) => i.key === req.body.key);
+  const cart = await cartFor(req);
+  if (!cart) return res.status(404).json({ error: 'Item is not in the cart.' });
+  const item = await CartItem.findOne({ cart: cart._id, key: String(req.body.key || '') });
   if (!item) return res.status(404).json({ error: 'Item is not in the cart.' });
   const qty = Math.trunc(Number(req.body.qty));
-  if (!Number.isFinite(qty) || qty < 1 || qty > 9) {
-    return res.status(400).json({ error: 'Quantity must be between 1 and 9.' });
-  }
-  /* Check the shelf at the moment the number changes, not only when the order
-     is placed. Letting the cart reach 9 while 3 are left means the shopper
-     only learns at the gateway, after choosing a payment method. */
-  if ((item.kind || 'game') === 'toy') {
-    const t = await Toy.findById(item.toyId).select('stock').lean();
+  if (!Number.isFinite(qty) || qty < 1 || qty > 9) return res.status(400).json({ error: 'Quantity must be between 1 and 9.' });
+  if (item.kind === 'toy') {
+    const t = await Toy.findById(item.refId).select('stock').lean();
     if (!t) return res.status(404).json({ error: 'Collectible not found.' });
     if (qty > (t.stock || 0)) return res.status(400).json({ error: `Only ${t.stock} left in stock.` });
   } else if (item.edition === 'physical') {
-    const g = await Game.findById(item.gameId).select('physical.stock').lean();
+    const g = await Game.findById(item.refId).select('physical.stock').lean();
     if (!g) return res.status(404).json({ error: 'Game not found.' });
     if (qty > (g.physical?.stock || 0)) return res.status(400).json({ error: `Only ${g.physical?.stock || 0} left in stock.` });
   }
   item.qty = qty;
-  res.json({ ok: true, items });
+  await item.save();
+  await syncCartHeader(cart);
+  res.json({ ok: true, items: await cartItems(cart) });
 });
 
 // ---------- checkout & orders ----------
@@ -546,7 +671,7 @@ function shippingQuote(items, method) {
 
 router.get('/checkout/summary', needLogin, async (req, res) => {
   await consumeCartClear(req);
-  const items = getCart(req);
+  const { items } = await cartState(req);
   const method = req.query.method || 'standard';
   const quote = shippingQuote(items, method);
   const cost = quote.cost;
@@ -692,7 +817,7 @@ async function fulfilOrder(order) {
  * if they abandon the gateway, no stock is held. */
 router.post('/checkout/place', needLogin, async (req, res) => {
   await consumeCartClear(req);
-  const items = getCart(req);
+  const { items } = await cartState(req);
   if (!items.length) return res.status(400).json({ error: 'Cart is empty' });
   const { method = 'standard', fullName, street, city, region, postal, country = 'US', phone, cardLast4 } = req.body;
   const hasPhysical = items.some((i) => i.edition === 'physical' || (i.kind || 'game') === 'toy');
@@ -712,7 +837,11 @@ router.post('/checkout/place', needLogin, async (req, res) => {
   );
   if (duplicates.length) {
     const titles = duplicates.map((i) => i.title);
-    req.session.cart = items.filter((i) => !duplicates.includes(i));
+    const cart = await cartFor(req);
+    if (cart) {
+      await CartItem.deleteMany({ cart: cart._id, key: { $in: duplicates.map((i) => i.key) } });
+      await syncCartHeader(cart);
+    }
     return res.status(409).json({
       error: `You already own ${titles.join(', ')}. Removed from your cart.`,
       code: 'already_owned',
@@ -761,7 +890,8 @@ router.post('/checkout/place', needLogin, async (req, res) => {
   }
 
   const subtotal = +items.reduce((s, i) => s + i.unitPrice * i.qty, 0).toFixed(2);
-  const { cost: shipCost } = shippingQuote(items, method);
+  const shipQuote = shippingQuote(items, method);
+  const shipCost = shipQuote.cost;
   const tax = +(subtotal * TAX_RATE).toFixed(2);
   const grandTotal = +(subtotal + tax + shipCost).toFixed(2);
 
@@ -806,6 +936,13 @@ router.post('/checkout/place', needLogin, async (req, res) => {
       : undefined,
     devPayouts: [],
   });
+
+  if (hasPhysical) {
+    await Shipment.create({
+      order: order._id, carrier: '', tracking, method, status: 'packing', cost: shipCost,
+      weightLb: shipQuote.weight, address: { fullName, street, city, region, postal, country, phone },
+    });
+  }
 
   const gatewayOrderId = 'PV' + Date.now().toString(36).toUpperCase() + crypto.randomBytes(3).toString('hex').toUpperCase();
   /* Prices are kept in USD, but VNPay quotes VND. Convert here, once, at the
@@ -854,10 +991,7 @@ async function consumeCartClear(req) {
       { cartClearPending: false },
       { new: true },
     ).select('cartClearPending').lean();
-    if (u) {
-      req.session.cart = [];
-      delete req.session.pendingPayment;
-    }
+    if (u) await clearUserCart(req.session.user._id);
   } catch (e) {
     console.error('[cart] clearing failed:', e.message);
   }
@@ -923,10 +1057,14 @@ async function settleFromCallback(query, source, req) {
   // checkout request consumes the flag and clears the cookie-backed cart. On
   // failure the cart is deliberately kept, so a declined card can be retried.
   if (done.ok) {
-    await User.updateOne({ _id: order.user }, { cartClearPending: true });
+    await User.updateOne({ _id: order.user }, { cartClearPending: false });
+    await clearUserCart(order.user);
+    await Notification.create({
+      user: order.user, type: 'order', title: 'Payment confirmed',
+      body: 'Your order is paid. Your keys are in the library.', link: '/orders/' + order._id,
+    });
     if (req && req.session && req.session.user &&
         String(req.session.user._id) === String(order.user)) {
-      req.session.cart = [];
       delete req.session.pendingPayment;
     }
   }
@@ -1098,6 +1236,10 @@ router.post('/reviews/:id/respond', needLogin, async (req, res) => {
   if (String(r.game.developer) !== String(req.session.user._id) && req.session.user.role !== 'admin') return res.status(403).json({ error: 'Only the developer can respond.' });
   r.devResponse = { text: req.body.text, respondedAt: new Date() };
   await r.save();
+  await Notification.create({
+    user: r.user, type: 'review', title: 'Developer replied to your review',
+    body: String(req.body.text || '').slice(0, 180), link: '/games/' + (r.game.slug || ''),
+  });
   res.json({ ok: true });
 });
 
@@ -1145,6 +1287,12 @@ router.post('/users/me/addresses', needLogin, async (req, res) => {
   const user = await User.findById(req.session.user._id);
   user.addresses.push({ label: label || 'Home', fullName, street, city, region, postal, country: country || 'US', phone });
   await user.save();
+  const added = user.addresses[user.addresses.length - 1];
+  await Address.create({
+    _id: added._id, user: user._id, label: added.label, fullName: added.fullName, street: added.street,
+    city: added.city, region: added.region, postal: added.postal, country: added.country, phone: added.phone,
+    isDefault: user.addresses.length === 1,
+  });
   res.json({ ok: true, addresses: user.addresses });
 });
 
@@ -1152,6 +1300,7 @@ router.delete('/users/me/addresses/:id', needLogin, async (req, res) => {
   const user = await User.findById(req.session.user._id);
   user.addresses.pull(req.params.id);
   await user.save();
+  if (isObjectId(req.params.id)) await Address.deleteOne({ _id: req.params.id, user: user._id });
   res.json({ ok: true, addresses: user.addresses });
 });
 
@@ -1276,9 +1425,11 @@ router.delete('/dev/:id', needDev, async (req, res) => {
     GameKey.deleteMany({ game: game._id }),
     Review.deleteMany({ game: game._id }),
     Post.deleteMany({ game: game._id }),
+    Wishlist.deleteMany({ kind: 'game', refId: game._id }),
     User.updateMany({}, { $pull: { wishlist: game._id, library: { game: game._id } } }),
   ]);
   await Game.deleteOne({ _id: game._id });
+  await audit(req, 'game.delete', 'Game', game._id, { title: game.title });
   res.json({ ok: true });
 });
 
@@ -1345,8 +1496,11 @@ router.get('/community', async (req, res) => {
   const filter = {};
   if (board) filter.board = board;
   if (game) filter.game = game;
-  const posts = await Post.find(filter).populate('author', 'username').sort({ pinned: -1, createdAt: -1 }).limit(30).lean();
-  res.json({ posts });
+  const [posts, boards] = await Promise.all([
+    Post.find(filter).populate('author', 'username').sort({ pinned: -1, createdAt: -1 }).limit(30).lean(),
+    Board.find({ active: true }).sort({ sortOrder: 1, name: 1 }).select('slug name description').lean(),
+  ]);
+  res.json({ posts, boards });
 });
 
 router.get('/community/p/:id', async (req, res) => {
@@ -1356,7 +1510,11 @@ router.get('/community/p/:id', async (req, res) => {
 });
 
 router.post('/community/new', needLogin, async (req, res) => {
-  const p = await Post.create({ board: req.body.board || 'general', game: req.body.game || null, title: req.body.title, body: req.body.body, author: req.session.user._id, tags: req.body.tags || [] });
+  const board = String(req.body.board || 'general');
+  const boardDoc = await Board.findOne({ slug: board, active: true }).select('_id').lean();
+  if (!boardDoc) return res.status(400).json({ error: 'Unknown board.' });
+  const p = await Post.create({ board, game: req.body.game || null, title: req.body.title, body: req.body.body, author: req.session.user._id, tags: req.body.tags || [] });
+  await Board.updateOne({ _id: boardDoc._id }, { $inc: { postCount: 1 } });
   res.json({ ok: true, id: p._id });
 });
 
@@ -1528,8 +1686,17 @@ router.delete('/admin/users/:id', needAdmin, async (req, res) => {
   if (u.role === 'admin' && (await User.countDocuments({ role: 'admin' })) <= 1) {
     return res.status(400).json({ error: 'At least one admin must remain.' });
   }
-  await Promise.all([Post.deleteMany({ author: u._id }), Review.deleteMany({ user: u._id })]);
+  await Promise.all([
+    Post.deleteMany({ author: u._id }),
+    Review.deleteMany({ user: u._id }),
+    Address.deleteMany({ user: u._id }),
+    Wishlist.deleteMany({ user: u._id }),
+    Notification.deleteMany({ user: u._id }),
+    Payout.deleteMany({ developer: u._id }),
+    GameKey.updateMany({ user: u._id }, { $set: { status: 'revoked', user: null } }),
+  ]);
   await User.deleteOne({ _id: u._id });
+  await audit(req, 'admin.user.delete', 'User', u._id, { username: u.username });
   res.json({ ok: true });
 });
 
@@ -1584,9 +1751,11 @@ router.delete('/admin/games/:id', needAdmin, async (req, res) => {
     GameKey.deleteMany({ game: g._id }),
     Review.deleteMany({ game: g._id }),
     Post.deleteMany({ game: g._id }),
+    Wishlist.deleteMany({ kind: 'game', refId: g._id }),
     User.updateMany({}, { $pull: { wishlist: g._id, library: { game: g._id } } }),
   ]);
   await Game.deleteOne({ _id: g._id });
+  await audit(req, 'admin.game.delete', 'Game', g._id, { title: g.title });
   res.json({ ok: true });
 });
 
@@ -1594,8 +1763,12 @@ router.delete('/admin/toys/:id', needAdmin, async (req, res) => {
   if (!isObjectId(req.params.id)) return res.status(404).json({ error: 'Toy not found' });
   const t = await Toy.findById(req.params.id);
   if (!t) return res.status(404).json({ error: 'Toy not found' });
-  await User.updateMany({}, { $pull: { toyWishlist: t._id, toyLibrary: { toy: t._id } } });
+  await Promise.all([
+    Wishlist.deleteMany({ kind: 'toy', refId: t._id }),
+    User.updateMany({}, { $pull: { toyWishlist: t._id, toyLibrary: { toy: t._id } } }),
+  ]);
   await Toy.deleteOne({ _id: t._id });
+  await audit(req, 'admin.toy.delete', 'Toy', t._id, { title: t.title });
   res.json({ ok: true });
 });
 
@@ -1779,6 +1952,8 @@ router.post('/admin/orders/:id/tracking', needAdmin, async (req, res) => {
   o.shipment.carrier = String(req.body.carrier || '').slice(0, 60);
   o.shipment.tracking = String(req.body.tracking || '').slice(0, 80);
   await o.save();
+  await Shipment.updateOne({ order: o._id }, { $set: { carrier: o.shipment.carrier, tracking: o.shipment.tracking } }, { upsert: true });
+  await audit(req, 'order.tracking', 'Order', o._id, { carrier: o.shipment.carrier, tracking: o.shipment.tracking });
   res.json({ ok: true, shipment: o.shipment });
 });
 
@@ -1791,6 +1966,8 @@ router.post('/admin/payouts/:id/pay', needAdmin, async (req, res) => {
   p.paidAt = new Date();
   p.note = String(req.body.note || '').slice(0, 200);
   await p.save();
+  await Notification.create({ user: p.developer, type: 'system', title: 'Payout paid', body: `$${p.amount.toFixed(2)} was marked paid.`, link: '/dev' });
+  await audit(req, 'payout.pay', 'Payout', p._id, { amount: p.amount });
   res.json({ ok: true });
 });
 
@@ -1803,6 +1980,8 @@ router.post('/admin/payouts/:id/reject', needAdmin, async (req, res) => {
   p.note = String(req.body.note || '').slice(0, 200);
   await p.save();
   await User.updateOne({ _id: p.developer }, { $inc: { 'devProfile.balanceOwed': p.amount } });
+  await Notification.create({ user: p.developer, type: 'system', title: 'Payout rejected', body: 'The balance was returned to your developer account.', link: '/dev' });
+  await audit(req, 'payout.reject', 'Payout', p._id, { amount: p.amount });
   res.json({ ok: true });
 });
 
@@ -1823,6 +2002,10 @@ router.post('/admin/orders/:id/advance', needAdmin, async (req, res) => {
   if (next === 'shipped') { o.shipment.shippedAt = new Date(); o.status = 'shipped'; }
   if (next === 'delivered') { o.shipment.deliveredAt = new Date(); o.status = 'delivered'; }
   await o.save();
+  await Shipment.updateOne({ order: o._id }, {
+    $set: { status: next, shippedAt: o.shipment.shippedAt, deliveredAt: o.shipment.deliveredAt },
+  }, { upsert: true });
+  await audit(req, 'order.advance', 'Order', o._id, { status: next });
   res.json({ ok: true, status: o.status, shipment: o.shipment });
 });
 
@@ -1883,6 +2066,7 @@ router.post('/auth/google', async (req, res) => {
     }
     if (user.isBanned) return res.status(403).json({ error: 'This account is banned.' });
     req.session.user = { _id: user._id, username: user.username, role: user.role, email: user.email, avatar: user.avatar || '' };
+    await mergeGuestCart(req);
     res.json({ user: me(req) });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -1935,6 +2119,10 @@ router.post('/media', needLogin, express.raw({ type: () => true, limit: '5mb' })
     });
 
     const url = `/api/media/${upload.id}`;
+    await MediaAsset.create({
+      filename, contentType: mime, length: req.body.length, kind,
+      refId: req.session.user._id, url, gridFsId: upload.id,
+    });
     if (kind === 'avatar') {
       await User.updateOne({ _id: req.session.user._id }, { avatar: url });
       req.session.user.avatar = url;

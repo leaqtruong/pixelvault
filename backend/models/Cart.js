@@ -1,10 +1,11 @@
 const mongoose = require('mongoose');
 
-/* Persistent cart header. The live cart is still kept in the signed session,
- * but this collection records carts so abandonment and conversion can be
- * measured and a cart can be restored after the session expires. */
+/* Persistent cart header. The cart lives here, not in the signed session: a
+ * signed-in user gets one cart keyed by user, while a guest gets one keyed by a
+ * random token kept in the cookie. The cookie therefore carries identity only. */
 const cartSchema = new mongoose.Schema({
-  user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, unique: true, index: true },
+  user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', unique: true, sparse: true, index: true },
+  guestKey: { type: String, unique: true, sparse: true, index: true },
   status: { type: String, enum: ['active', 'converted', 'abandoned'], default: 'active', index: true },
   itemCount: { type: Number, default: 0, min: 0 },
   subtotal: { type: Number, default: 0, min: 0 },
