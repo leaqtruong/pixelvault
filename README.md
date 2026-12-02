@@ -4,6 +4,8 @@ ReactJS SPA + Node.js + Express + MongoDB. Digital key delivery (AES-256-GCM) + 
 
 The repository is split into two top-level apps: **`backend/`** (Express API + MongoDB models + seed scripts) and **`frontend/`** (React + Vite SPA). The root `package.json` is a thin orchestrator that runs either side.
 
+The Mongoose schema declares 21 business collections: `users`, `games`, `genres`, `toys`, `gamekeys`, `orders`, `payments`, `posts`, `reviews`, `payouts`, `carts`, `cartitems`, `wishlists`, `addresses`, `shipments`, `coupons`, `notifications`, `auditlogs`, `media_assets`, `tags`, `boards`.
+
 Catalog metadata (title, capsule art, genres, price, platforms, release date) was imported once and now lives in MongoDB. The running storefront reads only the local catalog; it does not call external game APIs for live player counts, news or prices.
 
 **Catalog** — 74 titles, grown from four batches of appids. Titles that should not be listed are filtered out at import: demos, DLC, playtests, videos, episodes, hardware and unreleased entries are all rejected from the Store API's own `type` and `release_date` fields. One caveat is documented in `backend/seed/block-titles.js`: `content_descriptors.ids` comes back from this endpoint as empty objects, so the mature-content flags cannot be read programmatically and that list is curated by hand.
@@ -47,7 +49,7 @@ Figures shown in the hero ledger are counted from MongoDB on each `/api/home` re
 | `frontend/` | ReactJS SPA (Vite). `npm run dev --prefix frontend` for hot-reload (proxies `/api` to :3000), `npm run build --prefix frontend` for production |
 | `backend/server.js` | Express: serves `/api/*` JSON + `frontend/dist` static with SPA fallback |
 | `backend/routes/api.js` | All JSON endpoints (auth, games, toys, cart, checkout, orders, library, dev, reviews, users, community) |
-| `backend/models/` | `Game`, `Toy` (standalone merch collection), `GameKey`, `Order` (`kind: game/toy`), `User`, `Post`, `Review`, `Payout` |
+| `backend/models/` | 21 collections: `User`, `Game`, `Genre`, `Toy`, `GameKey`, `Order`, `Payment`, `Post`, `Review`, `Payout`, `Cart`, `CartItem`, `Wishlist`, `Address`, `Shipment`, `Coupon`, `Notification`, `AuditLog`, `MediaAsset`, `Tag`, `Board` |
 | `backend/seed/` | `import-steam.js` (full reseed of the baseline catalog), `import-more.js` (adds missing appids, `--rebuild` restores a wiped catalog), `enrich-steam.js` (real system requirements, publishers, languages, Steam categories), `upgrade-covers.js` (high-res art pass), `strip-invented-data.js` (clears placeholder fields written by older imports), `check-db-health.js` (15-point database health check: connection, collections, indexes, API-versus-database agreement, write-and-read-back), `steamArt.js` / `steamReq.js` / `seed-reviews.js` / `seed-toys.js` / `block-titles.js` / `prune-catalog.js` / `find-mongo.js` (mongod discovery) / `check-db.js` (catalog verification) / `rotate-key-secret.js` (secret migration) / `reset-demo.js`, `clear-orders.js` |
 | `package.json` | Root orchestrator. `npm run dev`, `npm start`, `npm run seed`, `npm run build:client` delegate to `backend/` or `frontend/` |
 
@@ -64,7 +66,7 @@ cd pixelvault
 copy backend\.env.example backend\.env   # set MONGO_URI + KEY_ENCRYPTION_SECRET
 npm install --prefix backend
 npm install --prefix frontend
-node backend/seed/import-steam.js  # 47 real games from local Steam manifests + Store API, ~390 DEMO keys
+node backend/seed/import-steam.js  # 74 real games from local Steam manifests + Store API; keys are issued on purchase
 node backend/seed/seed-toys.js     # 12 official merch listings into standalone `toys` collection — safe to re-run
 npm run build --prefix frontend    # build React frontend
 npm run dev                        # http://localhost:3000
@@ -78,7 +80,7 @@ Checks Node, frees port 3000, locates and starts MongoDB, installs packages, ver
 
 - **MongoDB discovery** — `backend/seed/find-mongo.js` does the probing: `MONGOD_EXE`, then `PATH`, then the usual install folders (`C:\Program Files\MongoDB`, `%LOCALAPPDATA%\MongoDB`, `C:\MongoDB`, `D:\`, `E:\MongoDB`, `E:\MongolDB`, `F:\MongoDB`, plus `<repo>\mongodb`). It accepts only a real `mongod.exe` binary — a naive recursive scan once returned MongoDB Compass's folder instead. Override with `MONGOD_EXE=<full path>`.
 - **Data folder** — picked by walking up from the discovered binary for an existing `data\db`, so an existing install is reused rather than silently booting a brand-new empty database. Override with `MONGOD_DATA=<path>`. If nothing is found the launcher says so and still starts; set `MONGO_URI` in `backend\.env` and run Mongo yourself.
-- **Catalog verification** — `backend/seed/check-db.js` prints the real counts before the server boots (`47 games · 12 toys · 391 keys`) and tells you which seed command to run if the database is empty, so an empty storefront is never silent.
+- **Catalog verification** — `backend/seed/check-db.js` prints the real counts before the server boots (`74 games · 12 toys`) and tells you which seed command to run if the database is empty, so an empty storefront is never silent.
 - **Database gate** — while MongoDB is still connecting the API answers `503` instead of letting Mongoose buffer queries and crash the process with `buffering timed out`. The SPA shows a "Connecting to MongoDB" boot screen and polls until it answers.
 - **Port 3000** — if a previous run is still listening it stops that process, verifies the port actually came free, and fails with a readable message instead of a Node stack trace.
 - **Waits** — polls with `ping`, not `timeout`, because `timeout` silently no-ops when stdin is redirected. MongoDB gets 30s to accept connections; port 3000 gets 10s to release.
@@ -178,13 +180,13 @@ cd pixelvault
 copy backend\.env.example backend\.env   # set MONGO_URI + KEY_ENCRYPTION_SECRET
 npm install --prefix backend
 npm install --prefix frontend
-node backend/seed/import-steam.js  # 47 real games from local Steam manifests + Store API, ~390 DEMO keys
+node backend/seed/import-steam.js  # 74 real games from local Steam manifests + Store API; keys are issued on purchase
 node backend/seed/seed-toys.js     # 12 official merch listings into standalone `toys` collection — safe to re-run
 npm run build --prefix frontend    # build React frontend
 npm run dev                        # http://localhost:3000
 ```
 
-Seed logins: `gamer@vault.gg` / `dev@neonforge.gg` / `mods@vault.gg` — password `password123`.
+Seed logins: `gamer@vault.gg` / `dev@neonforge.gg` / `admin@pixelvault.gg` — password `password123` (`mods@vault.gg` is also seeded as a regular user).
 
 Demo keys are fake `DEMO-XXXXX-XXXXX-XXXXX` placeholders encrypted with AES-256-GCM (`backend/lib/keyCrypto.js`). Not real game keys — coursework only.
 
