@@ -388,23 +388,27 @@ Key chỉ được tạo khi một đơn `paid` được fulfilment; `codeEnc` v
 
 ## 1.7 Sơ đồ ERD
 
-Bốn sơ đồ dưới đây trình bày quan hệ giữa các collection chính trong MongoDB. Mỗi hình chữ nhật là một collection, các oval là thuộc tính (ghi rõ khoá chính PK và khoá ngoại FK), hình thoi là quan hệ kèm bản số 1–N. Các collection hỗ trợ còn lại được liệt kê trong §1.3.
+Hình 1.1 là ERD tổng thể của cả 21 collection; các Hình 1.2–1.5 trình bày bốn nhóm chi tiết để đọc thuộc tính và bản số rõ hơn. Mỗi hình chữ nhật là một collection, các oval là thuộc tính (ghi rõ khoá chính PK và khoá ngoại FK), hình thoi là quan hệ kèm bản số 1–N.
+
+![ERD tổng thể 21 collection](erds/erd21_full.png)
+
+*Hình 1.1. ERD tổng thể 21 collection trong MongoDB.*
 
 ![ERD nhóm người dùng – đơn hàng – thanh toán – key](erds/erd_chen_1.png)
 
-*Hình 1.1. ERD nhóm người dùng – đơn hàng – thanh toán – key.*
+*Hình 1.2. ERD nhóm người dùng – đơn hàng – thanh toán – key.*
 
 ![ERD nhóm danh mục – thể loại – tag – merchandise](erds/erd_chen_2.png)
 
-*Hình 1.2. ERD nhóm danh mục – thể loại – tag – merchandise.*
+*Hình 1.3. ERD nhóm danh mục – thể loại – tag – merchandise.*
 
 ![ERD nhóm cộng đồng – đánh giá – diễn đàn](erds/erd_chen_3.png)
 
-*Hình 1.3. ERD nhóm cộng đồng – đánh giá – diễn đàn.*
+*Hình 1.4. ERD nhóm cộng đồng – đánh giá – diễn đàn.*
 
 ![ERD nhóm giỏ hàng – đơn hàng](erds/erd_chen_4.png)
 
-*Hình 1.4. ERD nhóm giỏ hàng – đơn hàng.*
+*Hình 1.5. ERD nhóm giỏ hàng – đơn hàng.*
 
 ---
 
