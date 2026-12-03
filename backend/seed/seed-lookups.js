@@ -9,6 +9,13 @@ const Board = require('../models/Board');
 const Game = require('../models/Game');
 const Post = require('../models/Post');
 
+const slugify = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-')
+  .replace(/^-|-$/g, '');
+
 const SHIPPING = {
   standard: { base: Number(process.env.SHIPP_STANDARD || 4.99), perLb: Number(process.env.SHIPP_PER_LB || 0.5), freeOver: Number(process.env.SHIPP_FREE_OVER || 75), label: 'Standard' },
   express: { base: Number(process.env.SHIPP_EXPRESS || 14.99), perLb: Number(process.env.SHIPP_EXPRESS_PER_LB || 1.2), freeOver: null, label: 'Express' },
@@ -111,11 +118,22 @@ const BOARDS = [
     },
   })));
 
-  // Real usage counts for the game-tag vocabulary.
+  // Real usage counts for the game-tag vocabulary. Upsert as well as count, so
+  // a fresh database gets the whole vocabulary instead of only the lookup rows.
   const tagCounts = await Game.aggregate([{ $unwind: '$tags' }, { $group: { _id: '$tags', n: { $sum: 1 } } }]);
   if (tagCounts.length) {
     await Tag.bulkWrite(tagCounts.map((r) => ({
-      updateOne: { filter: { kind: 'tag', name: r._id }, update: { $set: { count: r.n } } },
+      updateOne: {
+        filter: { kind: 'tag', name: r._id },
+        update: {
+          $set: {
+            kind: 'tag', name: r._id, value: r._id, slug: slugify(r._id),
+            count: r.n, active: true,
+          },
+          $setOnInsert: { description: '' },
+        },
+        upsert: true,
+      },
     })));
   }
 
