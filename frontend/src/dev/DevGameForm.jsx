@@ -1,6 +1,9 @@
 import { ImageUpload } from '../components.jsx';
+import { useMeta } from '../useMeta.js';
 
 export function DevGameForm({ game, onSave, onDelete, onCancel }) {
+  const meta = useMeta();
+  const statuses = meta?.gameStatuses || [];
   return (
     <form className="panel" onSubmit={onSave} style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
       <h3>Edit — {game.title}</h3>
@@ -11,9 +14,7 @@ export function DevGameForm({ game, onSave, onDelete, onCancel }) {
         <input name="discountPct" type="number" placeholder="% off" defaultValue={game.discountPct} />
         <input name="physicalStock" type="number" placeholder="Box stock" defaultValue={game.physical?.stock || 0} />
         <select name="status" defaultValue={game.status}>
-          <option value="published">published</option>
-          <option value="draft">draft</option>
-          <option value="delisted">delisted</option>
+          {(statuses.length ? statuses : [{ value: game.status, label: game.status }]).map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
         </select>
       </div>
       <div className="row">

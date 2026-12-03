@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { useToast, ImageUpload } from '../components.jsx';
+import { useMeta } from '../useMeta.js';
 
 export function DevToys() {
+  const meta = useMeta();
+  const lowStock = meta?.lowStockThreshold ?? 3;
   const [d, setD] = useState(null);
   const [edit, setEdit] = useState(null);
   const toast = useToast();
@@ -13,12 +16,12 @@ export function DevToys() {
     catch (er) { toast(er.message, 'err'); }
   };
   if (!d) return <p className="muted">Loading…</p>;
-  const low = d.toys.filter((t) => (t.stock || 0) <= 3);
+  const low = d.toys.filter((t) => (t.stock || 0) <= lowStock);
   const totalRev = d.toys.reduce((s, t) => s + (t.stats.revenueGross || 0), 0);
   const totalUnits = d.toys.reduce((s, t) => s + (t.stats.unitsSold || 0), 0);
   return (<>
     <h1>Toy shelf <Link className="ghost-btn sm" to="/dev">← Dev console</Link></h1>
-    {!!low.length && <div className="alert-bar"><div className="alert-warn"><b>{low.length} collectible{low.length > 1 ? 's' : ''} nearly sold out</b> — 3 or fewer left.</div></div>}
+    {!!low.length && <div className="alert-bar"><div className="alert-warn"><b>{low.length} collectible{low.length > 1 ? 's' : ''} nearly sold out</b> — {lowStock} or fewer left.</div></div>}
     <div className="kpi-row">
       <div className="kpi"><span>Listings</span><b>{d.toys.length}</b></div>
       <div className="kpi"><span>Units sold</span><b>{totalUnits}</b></div>

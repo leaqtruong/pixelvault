@@ -126,6 +126,8 @@ function Sidebar({ me, theme, onTheme, collapsed, onToggle, cartCount = 0 }) {
   const [mature, setMature] = useState(null);
   const [wishCount, setWishCount] = useState(0);
   const [recent, setRecent] = useState([]);
+  const [notes, setNotes] = useState([]);
+  const [unread, setUnread] = useState(0);
   const [deals, setDeals] = useState([]);
 
   useEffect(() => {
@@ -158,6 +160,26 @@ function Sidebar({ me, theme, onTheme, collapsed, onToggle, cartCount = 0 }) {
     window.addEventListener('pv:recent', read);
     return () => { alive = false; window.removeEventListener('pv:recent', read); };
   }, [loc.pathname]);
+
+  useEffect(() => {
+    if (!me) { setNotes([]); setUnread(0); return undefined; }
+    let alive = true;
+    api('/notifications').then((d) => {
+      if (!alive) return;
+      setNotes(d.notifications || []);
+      setUnread(d.unread || 0);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [me, loc.pathname]);
+
+  const markRead = async (n) => {
+    if (n.read) return;
+    try {
+      const r = await api('/notifications/read', { method: 'POST', body: { id: n._id } });
+      setUnread(r.unread || 0);
+      setNotes((xs) => xs.map((x) => (x._id === n._id ? { ...x, read: true } : x)));
+    } catch {}
+  };
 
   useEffect(() => {
     api('/deals?limit=2').then((d) => setDeals(d.deals || [])).catch(() => {});
@@ -222,6 +244,20 @@ function Sidebar({ me, theme, onTheme, collapsed, onToggle, cartCount = 0 }) {
                   <Link key={g.slug} className="rail-thumb" to={'/games/' + g.slug} title={g.title}>
                     <img src={g.coverImage || IMG_FALLBACK} alt={g.title} loading="lazy" onError={imgFallback} />
                     <span>{g.title}</span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {notes.length > 0 && (
+            <div className="rail-sec">
+              <h3>Notifications{unread ? ` (${unread})` : ''}</h3>
+              <div className="rail-links">
+                {notes.slice(0, 4).map((n) => (
+                  <Link key={n._id} to={n.link || '/'} onClick={() => markRead(n)}
+                    style={{ fontWeight: n.read ? 400 : 700 }}>
+                    {n.title}
                   </Link>
                 ))}
               </div>

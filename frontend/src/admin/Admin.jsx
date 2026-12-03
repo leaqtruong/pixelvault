@@ -9,6 +9,10 @@ import { AdminOrders } from './AdminOrders.jsx';
 import { AdminPayments } from './AdminPayments.jsx';
 import { AdminPayouts } from './AdminPayouts.jsx';
 import { AdminModeration } from './AdminModeration.jsx';
+import { AdminCoupons } from './AdminCoupons.jsx';
+import { AdminAudit } from './AdminAudit.jsx';
+import { AdminMedia } from './AdminMedia.jsx';
+import { useMeta } from '../useMeta.js';
 
 const EMPTY = {
   orders: [], posts: [], reviews: [], users: [], games: [], toys: [],
@@ -16,6 +20,8 @@ const EMPTY = {
 };
 
 export function Admin() {
+  const meta = useMeta();
+  const lowStock = meta?.lowStockThreshold ?? 3;
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
   const [tab, setTab] = useState('overview');
@@ -42,6 +48,9 @@ export function Admin() {
     ['devs', `Dev requests (${d.devRequests.length})`],
     ['posts', `Posts (${d.posts.length})`],
     ['reviews', `Reviews (${d.reviews.length})`],
+    ['coupons', 'Coupons'],
+    ['media', 'Media'],
+    ['audit', 'Audit'],
   ];
 
   return (<>
@@ -75,7 +84,7 @@ export function Admin() {
           <p>Pending payout requests: <b>{stats.pendingPayouts || 0}</b></p>
           <p>Orders waiting to ship: <b>{toShip}</b></p>
           <p>Delisted games: <b>{d.games.filter((g) => g.status === 'delisted').length}</b></p>
-          <p>Low-stock toys: <b>{d.toys.filter((t) => (t.stock || 0) <= 3).length}</b></p>
+          <p>Low-stock toys: <b>{d.toys.filter((t) => (t.stock || 0) <= lowStock).length}</b></p>
           <div className="row" style={{ marginTop: 10 }}>
             <button className="ghost-btn sm" onClick={() => setTab('devs')}>Review developers</button>
             <button className="ghost-btn sm" onClick={() => setTab('orders')}>Fulfil orders</button>
@@ -104,5 +113,8 @@ export function Admin() {
     {['devs', 'posts', 'reviews'].includes(tab) && (
       <AdminModeration tab={tab} devRequests={d.devRequests} posts={d.posts} reviews={d.reviews} onChanged={load} />
     )}
+    {tab === 'coupons' && <AdminCoupons />}
+    {tab === 'media' && <AdminMedia />}
+    {tab === 'audit' && <AdminAudit />}
   </>);
 }

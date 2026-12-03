@@ -7,16 +7,21 @@ export function Checkout() {
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
   const [method, setMethod] = useState('standard');
+  const [coupon, setCoupon] = useState('');
+  const [couponInput, setCouponInput] = useState('');
   const [busy, setBusy] = useState(false);
   const nav = useNavigate();
-  useEffect(() => { api('/checkout/summary?method=' + method).then(setD).catch((e) => setErr(e.message)); }, [method]);
+  useEffect(() => {
+    const qs = '?method=' + encodeURIComponent(method) + (coupon ? '&coupon=' + encodeURIComponent(coupon) : '');
+    api('/checkout/summary' + qs).then(setD).catch((e) => setErr(e.message));
+  }, [method, coupon]);
   const place = async (e) => {
     e.preventDefault();
     if (busy) return;
     setBusy(true);
     const f = new FormData(e.target);
     try {
-      const r = await api('/checkout/place', { method: 'POST', body: { method, fullName: f.get('fullName'), street: f.get('street'), city: f.get('city'), region: f.get('region'), postal: f.get('postal'), country: f.get('country') || 'US', phone: f.get('phone') } });
+      const r = await api('/checkout/place', { method: 'POST', body: { method, couponCode: d.couponCode || '', fullName: f.get('fullName'), street: f.get('street'), city: f.get('city'), region: f.get('region'), postal: f.get('postal'), country: f.get('country') || 'US', phone: f.get('phone') } });
       // Nothing is delivered here. The order is pending until the gateway
       // signs its callback and this store verifies that signature.
       try { sessionStorage.setItem('pv:return', '/orders/' + r.orderId); } catch {}
@@ -52,14 +57,15 @@ export function Checkout() {
           {needsShipping ? (
             <>
               <h3>1 · Shipping method</h3>
-              {['standard', 'express', 'overnight'].map((m) => (
-                <label key={m} style={{ display: 'block' }}>
-                  <input type="radio" checked={method === m} onChange={() => setMethod(m)} /> {m}
+              {(d.shippingMethods || []).map((m) => (
+                <label key={m.value} style={{ display: 'block' }}>
+                  <input type="radio" checked={method === m.value} onChange={() => setMethod(m.value)} /> {m.label}
+                  {m.freeOver ? <span className="tiny"> · free over ${Number(m.freeOver).toFixed(2)}</span> : null}
                 </label>
               ))}
               <p className="tiny" style={{ marginTop: 8 }}>
-                Rates are sample prices for this coursework build, set in <code>.env</code>
-                {d.quote && d.quote.rate ? ` — ${method} is currently ${d.quote.rate}` : ''}.
+                Rates come from the store&apos;s shipping_method lookup.
+                {d.quote && d.quote.rate ? ` ${d.quote.rate}` : ''}
               </p>
               <h3>2 · Ship to</h3>
               <input name="fullName" placeholder="Full name" defaultValue={addr.fullName} required />
@@ -78,6 +84,12 @@ export function Checkout() {
               <h3>2 · Payment</h3>
             </>
           )}
+          <div className="row" style={{ margin: '10px 0' }}>
+            <input value={couponInput} onChange={(e) => setCouponInput(e.target.value)} placeholder="Coupon code" />
+            <button type="button" className="ghost-btn sm" onClick={() => setCoupon(couponInput.trim().toUpperCase())}>Apply coupon</button>
+          </div>
+          {d.couponError && <p className="err">{d.couponError}</p>}
+          {d.discountTotal > 0 && <p className="tiny">Coupon {d.couponCode} applied: −${Number(d.discountTotal).toFixed(2)}</p>}
           <button className="cta-btn big" disabled={busy}>{busy ? 'Redirecting…' : `Pay $${Number(d.grand || 0).toFixed(2)} →`}</button>
           <p className="tiny" style={{ marginTop: 10, marginBottom: 0 }}>
             You will be taken to the payment gateway to confirm. Keys are only
@@ -89,7 +101,9 @@ export function Checkout() {
       </div>
         <div className="panel"><h3>Order summary</h3>
           {d.items.map((i) => <p key={i.key}>{i.qty}× {i.title} — ${(i.unitPrice * i.qty).toFixed(2)}</p>)}
-          <hr /><p>Subtotal: ${d.subtotal.toFixed(2)}</p><p>Tax: ${d.tax.toFixed(2)}</p>
+          <hr /><p>Subtotal: ${d.subtotal.toFixed(2)}</p>
+          {d.discountTotal > 0 && <p>Discount ({d.couponCode}): −${Number(d.discountTotal).toFixed(2)}</p>}
+          <p>Tax: ${d.tax.toFixed(2)}</p>
           {needsShipping
             ? <p>Shipping: ${d.shipCost.toFixed(2)}</p>
             : <p>Delivery: instant digital</p>}
@@ -102,14 +116,4 @@ export function Checkout() {
     </>
   );
 }
-
-/* Where the gateway sends the shopper back to. It does not trust the query
-   string: it hands the parameters to the store, which checks the signature and
-   settles the payment, then this page reports what actually happened. */
-const REASON = {
-  'invalid-signature': 'The gateway signature did not match. The request was rejected and nothing was delivered.',
-  'unknown-payment': 'No matching payment was found for this reference.',
-  'order-missing': 'The order behind this payment no longer exists.',
-  'already-settled': 'This payment had already been processed.',
-};
 

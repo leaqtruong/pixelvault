@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 import { useToast, ImageUpload } from '../components.jsx';
+import { useMeta } from '../useMeta.js';
 import { AdminToyPanel } from './AdminToyPanel.jsx';
 
 export function AdminToys({ toys, q, onChanged }) {
+  const meta = useMeta();
+  const categories = meta?.toyCategories || [];
   const [newToyOpen, setNewToyOpen] = useState(false);
   const [manageToy, setManageToy] = useState(null);
   const toast = useToast();
@@ -27,7 +30,7 @@ export function AdminToys({ toys, q, onChanged }) {
         <input name="title" placeholder="Title" required />
         <div className="row">
           <input name="brand" placeholder="Brand" />
-          <select name="category">{['Plush', 'Figure', 'Statue', 'Apparel', 'Book', 'Music', 'Pins', 'Other'].map((c) => <option key={c}>{c}</option>)}</select>
+          <select name="category">{categories.length ? categories.map((c) => <option key={c.value} value={c.value}>{c.label}</option>) : <option value="">Loading…</option>}</select>
         </div>
         <div className="row"><input name="price" type="number" step="0.01" placeholder="Price" required /><input name="stock" type="number" placeholder="Stock" /></div>
         <ImageUpload name="coverImage" kind="cover" label="Upload cover" />

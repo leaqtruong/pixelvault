@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams, useNavigate } from 'react-router-dom';
 import { api, priceOf } from '../api.js';
 import { GameCard, ToyCard, Price, Pager, useToast } from '../components.jsx';
+import { useMeta } from '../useMeta.js';
 import { useQuery } from './useQuery.js';
 
 /* ===================================================================
@@ -13,6 +14,7 @@ import { useQuery } from './useQuery.js';
 
 export function Store() {
   const q = useQuery();
+  const meta = useMeta();
   const [d, setD] = useState(null);
   const qs = new URLSearchParams(q).toString();
   useEffect(() => { setD(null); api('/games?' + qs).then(setD).catch(() => setD({ games: [] })); }, [qs]);
@@ -33,10 +35,9 @@ export function Store() {
         <aside>
           <div className="side_box">
             <h4>Price</h4>
-            <Link className={q.maxPrice === '0' ? 'on' : ''} to="/games?maxPrice=0">Free to play</Link>
-            <Link to="/games?maxPrice=10">Under $10</Link>
-            <Link to="/games?maxPrice=20">Under $20</Link>
-            <Link to="/games?maxPrice=40">Under $40</Link>
+            {(meta?.priceBuckets || []).map((b) => (
+              <Link key={b.maxPrice} className={q.maxPrice === String(b.maxPrice) ? 'on' : ''} to={`/games?maxPrice=${b.maxPrice}`}>{b.label}</Link>
+            ))}
           </div>
           {(d.genres || []).length > 0 && (
             <div className="side_box">
@@ -74,10 +75,9 @@ export function Store() {
           )}
           <div className="side_box">
             <h4>Sort and show</h4>
-            <Link className={q.sort === 'popular' ? 'on' : ''} to="/games?sort=popular">Top sellers</Link>
-            <Link className={q.sort === 'newest' ? 'on' : ''} to="/games?sort=newest">Just released</Link>
-            <Link className={q.sort === 'rating' ? 'on' : ''} to="/games?sort=rating">Top rated</Link>
-            <Link className={q.sort === 'priceAsc' ? 'on' : ''} to="/games?sort=priceAsc">Price, low first</Link>
+            {(meta?.sortOptions || []).map((s) => (
+              <Link key={s.value} className={q.sort === s.value ? 'on' : ''} to={`/games?sort=${encodeURIComponent(s.value)}`}>{s.label}</Link>
+            ))}
             <Link className={q.onSale ? 'on' : ''} to="/games?onSale=1">Special offers</Link>
           </div>
         </aside>

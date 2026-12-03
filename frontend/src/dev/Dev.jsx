@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { useToast } from '../components.jsx';
+import { useMeta } from '../useMeta.js';
 import { DevGameForm } from './DevGameForm.jsx';
 
 function DevReplies({ games, onDone }) {
@@ -68,6 +69,10 @@ function DevReplies({ games, onDone }) {
 }
 
 export function Dev() {
+  const meta = useMeta();
+  const payoutMinimum = meta?.payoutMinimum ?? 10;
+  const lowStock = meta?.lowStockThreshold ?? 5;
+  const cutPct = Math.round((meta?.devCut ?? 0.7) * 100);
   const [d, setD] = useState(null);
   const [editing, setEditing] = useState(null);
   const toast = useToast();
@@ -106,8 +111,8 @@ export function Dev() {
   if (d.err) return <p className="muted">{d.pending ? 'Developer application pending admin approval.' : <>Developer account required. <Link to="/dev/apply">Become a developer</Link></>}</p>;
   // Only physical stock can run low. Digital keys are issued on payment, so
   // there is no level to warn about.
-  const lowBox = d.games.filter((g) => g.physical?.enabled && (g.physical?.stock || 0) < 5);
-  const canPayout = d.balance >= 10;
+  const lowBox = d.games.filter((g) => g.physical?.enabled && (g.physical?.stock || 0) < lowStock);
+  const canPayout = d.balance >= payoutMinimum;
   return (<>
     <div className="sec-head" style={{ marginTop: 0 }}>
       <span className="ix">Studio</span>
@@ -117,18 +122,18 @@ export function Dev() {
       <Link className="cta-btn sm" to="/dev/new">Publish game</Link>
     </div>
     <div className="alert-bar">
-      {d.balance < 10 && <div className="alert-info">Payout unlocks at <b>$10.00</b> — balance is <b>${d.balance.toFixed(2)}</b>.</div>}
-      {!!lowBox.length && <div className="alert-warn"><b>{lowBox.length} title{lowBox.length > 1 ? 's' : ''} low on physical stock</b> — under 5 boxed units left. Physical editions cannot ship until you restock. <Link to="/dev/toys">Restock</Link></div>}
+      {d.balance < payoutMinimum && <div className="alert-info">Payout unlocks at <b>${payoutMinimum.toFixed(2)}</b> — balance is <b>${d.balance.toFixed(2)}</b>.</div>}
+      {!!lowBox.length && <div className="alert-warn"><b>{lowBox.length} title{lowBox.length > 1 ? 's' : ''} low on physical stock</b> — under {lowStock} boxed units left. Physical editions cannot ship until you restock. <Link to="/dev/toys">Restock</Link></div>}
     </div>
     <div className="kpi-row">
       <div className="kpi"><span>Gross sales</span><b>${d.gross.toFixed(2)}</b></div>
-      <div className="kpi"><span>Your cut · 70%</span><b>${d.devCut.toFixed(2)}</b></div>
+      <div className="kpi"><span>Your cut · {cutPct}%</span><b>${d.devCut.toFixed(2)}</b></div>
       <div className="kpi"><span>Digital units</span><b>{d.unitsD}</b></div>
       <div className="kpi"><span>Physical units</span><b>{d.unitsP}</b></div>
       <div className="kpi">
         <span>Owed now</span><b>${d.balance.toFixed(2)}</b>
         <button className="ghost-btn sm" style={{ marginTop: 9 }} onClick={payout} disabled={!canPayout}>
-          {canPayout ? 'Request payout' : 'Needs $10'}
+          {canPayout ? 'Request payout' : `Needs $${payoutMinimum.toFixed(0)}`}
         </button>
       </div>
     </div>

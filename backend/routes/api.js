@@ -20,6 +20,7 @@ const MediaAsset = require('../models/MediaAsset');
 const Board = require('../models/Board');
 const Notification = require('../models/Notification');
 const Tag = require('../models/Tag');
+const Coupon = require('../models/Coupon');
 const mongoose = require('mongoose');
 const crypto = require('crypto');
 const { decryptKey } = require('../lib/keyCrypto');
@@ -645,18 +646,45 @@ const DEV_CUT = Number(process.env.DEV_REVENUE_CUT || 0.7);
    from .env so they are configuration rather than numbers hidden in code, and
    the checkout screen labels them as sample rates. Weight comes from the
    item, never invented. */
-const SHIPPING = {
-  standard: { base: Number(process.env.SHIPP_STANDARD || 4.99), perLb: Number(process.env.SHIPP_PER_LB || 0.5), freeOver: Number(process.env.SHIPP_FREE_OVER || 75) },
-  express: { base: Number(process.env.SHIPP_EXPRESS || 14.99), perLb: Number(process.env.SHIPP_EXPRESS_PER_LB || 1.2) },
-  overnight: { base: Number(process.env.SHIPP_OVERNIGHT || 29.99), perLb: Number(process.env.SHIPP_OVERNIGHT_PER_LB || 1.8) },
+const FALLBACK_SHIPPING = {
+  standard: { base: Number(process.env.SHIPP_STANDARD || 4.99), perLb: Number(process.env.SHIPP_PER_LB || 0.5), freeOver: Number(process.env.SHIPP_FREE_OVER || 75), label: 'Standard' },
+  express: { base: Number(process.env.SHIPP_EXPRESS || 14.99), perLb: Number(process.env.SHIPP_EXPRESS_PER_LB || 1.2), label: 'Express' },
+  overnight: { base: Number(process.env.SHIPP_OVERNIGHT || 29.99), perLb: Number(process.env.SHIPP_OVERNIGHT_PER_LB || 1.8), label: 'Overnight' },
 };
 
-function shippingQuote(items, method) {
+/* The rate card lives in the tags collection (kind=shipping_method) so an
+   owner can change a tariff without editing this file. The env-backed table is
+   only a fallback for a database that has not been seeded yet. */
+async function shippingTable() {
+  const rows = await Tag.find({ kind: 'shipping_method', active: true }).sort({ sortOrder: 1, name: 1 }).lean();
+  if (!rows.length) return FALLBACK_SHIPPING;
+  return Object.fromEntries(rows.map((r) => [r.value || r.name, {
+    base: Number(r.meta?.base) || 0,
+    perLb: Number(r.meta?.perLb) || 0,
+    freeOver: r.meta?.freeOver ? Number(r.meta.freeOver) : undefined,
+    label: r.name,
+  }]));
+}
+
+async function resolveCoupon(code, subtotal) {
+  const clean = String(code || '').trim().toUpperCase();
+  if (!clean) return { code: '', discount: 0 };
+  const c = await Coupon.findOne({ code: clean, active: true }).lean();
+  if (!c) return { code: clean, discount: 0, error: 'Coupon not found or inactive.' };
+  if (c.expiresAt && new Date(c.expiresAt) < new Date()) return { code: clean, discount: 0, error: 'Coupon has expired.' };
+  if (c.maxUses > 0 && c.usedCount >= c.maxUses) return { code: clean, discount: 0, error: 'Coupon usage limit reached.' };
+  if (subtotal < (c.minSubtotal || 0)) return { code: clean, discount: 0, error: `Minimum subtotal for this coupon is $${Number(c.minSubtotal).toFixed(2)}.` };
+  const raw = c.type === 'fixed' ? Number(c.value) : subtotal * (Number(c.value) / 100);
+  const discount = +Math.min(subtotal, Math.max(0, raw)).toFixed(2);
+  return { code: c.code, discount, coupon: c };
+}
+
+function shippingQuote(items, method, table = FALLBACK_SHIPPING) {
   const weight = items.reduce((s, i) => s + (i.weightLb || 0) * i.qty, 0);
   const hasPhysical = items.some((i) => i.edition === 'physical' || (i.kind || 'game') === 'toy');
   if (!hasPhysical) return { cost: 0, weight, rate: 'digital delivery — no shipping' };
   const subtotal = items.reduce((s, i) => s + (i.unitPrice || 0) * i.qty, 0);
-  const rate = SHIPPING[method] || SHIPPING.standard;
+  const rate = table[method] || table.standard;
   let cost;
   let label;
   if (method === 'standard' && rate.freeOver && subtotal > rate.freeOver) {
@@ -673,12 +701,26 @@ router.get('/checkout/summary', needLogin, async (req, res) => {
   await consumeCartClear(req);
   const { items } = await cartState(req);
   const method = req.query.method || 'standard';
-  const quote = shippingQuote(items, method);
-  const cost = quote.cost;
   const subtotal = +items.reduce((s, i) => s + (i.unitPrice || 0) * i.qty, 0).toFixed(2);
-  const tax = +(subtotal * TAX_RATE).toFixed(2);
-  const user = await User.findById(req.session.user._id).lean();
-  res.json({ items, subtotal, tax, shipCost: cost, grand: +(subtotal + tax + cost).toFixed(2), method, quote, taxRate: TAX_RATE, addresses: user.addresses || [] });
+  const [table, addressDocs, user] = await Promise.all([
+    shippingTable(),
+    Address.find({ user: req.session.user._id }).sort({ isDefault: -1, createdAt: 1 }).lean(),
+    User.findById(req.session.user._id).select('addresses').lean(),
+  ]);
+  const quote = shippingQuote(items, method, table);
+  const cost = quote.cost;
+  const coupon = await resolveCoupon(req.query.coupon, subtotal);
+  const discount = coupon.discount || 0;
+  const tax = +((subtotal - discount) * TAX_RATE).toFixed(2);
+  const addresses = addressDocs.length ? addressDocs : (user?.addresses || []);
+  res.json({
+    items, subtotal, discountTotal: discount, couponCode: coupon.code || '',
+    coupon: coupon.coupon ? { code: coupon.coupon.code, type: coupon.coupon.type, value: coupon.coupon.value } : null,
+    couponError: coupon.error || null,
+    tax, shipCost: cost, grand: +(subtotal - discount + tax + cost).toFixed(2),
+    method, quote, taxRate: TAX_RATE, addresses,
+    shippingMethods: Object.entries(table).map(([value, r]) => ({ value, label: r.label || value, base: r.base, perLb: r.perLb, freeOver: r.freeOver || null })),
+  });
 });
 
 /* Fulfil a paid order: obtain one key per digital unit, draw down physical and
@@ -809,6 +851,7 @@ async function fulfilOrder(order) {
     if (!user.purchaseHistory.some((p) => String(p) === String(order._id))) user.purchaseHistory.push(order._id);
     await user.save();
   }
+  if (order.couponCode) await Coupon.updateOne({ code: order.couponCode }, { $inc: { usedCount: 1 } });
   return { ok: true };
 }
 
@@ -890,10 +933,14 @@ router.post('/checkout/place', needLogin, async (req, res) => {
   }
 
   const subtotal = +items.reduce((s, i) => s + i.unitPrice * i.qty, 0).toFixed(2);
-  const shipQuote = shippingQuote(items, method);
+  const [table, coupon] = await Promise.all([shippingTable(), resolveCoupon(req.body.couponCode, subtotal)]);
+  if (coupon.error) return res.status(400).json({ error: coupon.error, code: 'coupon_invalid' });
+  if (!table[method]) return res.status(400).json({ error: 'Unknown shipping method.', code: 'shipping_method' });
+  const discount = coupon.discount || 0;
+  const shipQuote = shippingQuote(items, method, table);
   const shipCost = shipQuote.cost;
-  const tax = +(subtotal * TAX_RATE).toFixed(2);
-  const grandTotal = +(subtotal + tax + shipCost).toFixed(2);
+  const tax = +((subtotal - discount) * TAX_RATE).toFixed(2);
+  const grandTotal = +(subtotal - discount + tax + shipCost).toFixed(2);
 
   // stock is checked now so a basket that cannot be filled is rejected before
   // the shopper is sent to a gateway, but nothing is decremented yet
@@ -926,7 +973,7 @@ router.post('/checkout/place', needLogin, async (req, res) => {
   const order = await Order.create({
     user: req.session.user._id,
     items: orderItems,
-    subtotal, discountTotal: 0, tax, shippingTotal: shipCost, grandTotal,
+    subtotal, discountTotal: discount, couponCode: coupon.code || '', tax, shippingTotal: shipCost, grandTotal,
     status: 'pending',
     /* VNPay is a hosted gateway: the store never sees a card number, so there
        is no last4 unless a caller genuinely supplied one. */
@@ -1130,6 +1177,8 @@ router.get('/orders/:id', needLogin, async (req, res) => {
   const order = await Order.findById(req.params.id).populate('items.game').populate('items.toy').populate('items.keyIds').lean();
   if (!order) return res.status(404).json({ error: 'Order not found' });
   if (String(order.user) !== String(req.session.user._id) && req.session.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+  const shipment = await Shipment.findOne({ order: order._id }).lean();
+  if (shipment) order.shipment = { ...(order.shipment || {}), ...shipment };
   res.json({ order, plainById: withPlainKeys(order) });
 });
 
@@ -1154,7 +1203,21 @@ router.post('/orders/:id/cancel', needLogin, async (req, res) => {
 
 // ---------- library ----------
 router.get('/library', needLogin, async (req, res) => {
-  const user = await User.findById(req.session.user._id).populate('library.game').populate('wishlist').populate('toyLibrary.toy').populate('toyWishlist').lean();
+  const [user, gameWishes, toyWishes] = await Promise.all([
+    User.findById(req.session.user._id).populate('library.game').populate('toyLibrary.toy').lean(),
+    Wishlist.find({ user: req.session.user._id, kind: 'game' }).sort({ createdAt: -1 }).lean(),
+    Wishlist.find({ user: req.session.user._id, kind: 'toy' }).sort({ createdAt: -1 }).lean(),
+  ]);
+  // The normalised wishlist collection is the source of truth; the embedded
+  // arrays remain only as a compatibility mirror for older writes.
+  const [wishGames, wishToys] = await Promise.all([
+    Game.find({ _id: { $in: gameWishes.map((w) => w.refId) } }).select('title slug coverImage price discountPct').lean(),
+    Toy.find({ _id: { $in: toyWishes.map((w) => w.refId) } }).select('title slug coverImage price').lean(),
+  ]);
+  const gameById = new Map(wishGames.map((g) => [String(g._id), g]));
+  const toyById = new Map(wishToys.map((t) => [String(t._id), t]));
+  user.wishlist = gameWishes.map((w) => gameById.get(String(w.refId))).filter(Boolean);
+  user.toyWishlist = toyWishes.map((w) => toyById.get(String(w.refId))).filter(Boolean);
   // The library is the owner's view, but the hash is never part of it.
   delete user.passwordHash;
   const GameKeyM = require('../models/GameKey');
@@ -1281,6 +1344,11 @@ router.post('/users/me', needLogin, async (req, res) => {
   res.json({ ok: true });
 });
 
+router.get('/users/me/addresses', needLogin, async (req, res) => {
+  const addresses = await Address.find({ user: req.session.user._id }).sort({ isDefault: -1, createdAt: 1 }).lean();
+  res.json({ addresses });
+});
+
 router.post('/users/me/addresses', needLogin, async (req, res) => {
   const { label, fullName, street, city, region, postal, country, phone } = req.body;
   if (!fullName || !street || !city || !postal) return res.status(400).json({ error: 'Name, street, city and ZIP are required.' });
@@ -1302,6 +1370,20 @@ router.delete('/users/me/addresses/:id', needLogin, async (req, res) => {
   await user.save();
   if (isObjectId(req.params.id)) await Address.deleteOne({ _id: req.params.id, user: user._id });
   res.json({ ok: true, addresses: user.addresses });
+});
+
+// ---------- notifications ----------
+router.get('/notifications', needLogin, async (req, res) => {
+  const notifications = await Notification.find({ user: req.session.user._id }).sort({ createdAt: -1 }).limit(30).lean();
+  const unread = await Notification.countDocuments({ user: req.session.user._id, read: false });
+  res.json({ notifications, unread });
+});
+
+router.post('/notifications/read', needLogin, async (req, res) => {
+  const filter = { user: req.session.user._id, read: false };
+  if (isObjectId(req.body.id)) filter._id = req.body.id;
+  await Notification.updateMany(filter, { $set: { read: true, readAt: new Date() } });
+  res.json({ ok: true, unread: await Notification.countDocuments({ user: req.session.user._id, read: false }) });
 });
 
 // ---------- dev ----------
@@ -1498,7 +1580,7 @@ router.get('/community', async (req, res) => {
   if (game) filter.game = game;
   const [posts, boards] = await Promise.all([
     Post.find(filter).populate('author', 'username').sort({ pinned: -1, createdAt: -1 }).limit(30).lean(),
-    Board.find({ active: true }).sort({ sortOrder: 1, name: 1 }).select('slug name description').lean(),
+    Board.find({ active: true }).sort({ sortOrder: 1, name: 1 }).select('slug name description postCount').lean(),
   ]);
   res.json({ posts, boards });
 });
@@ -1561,6 +1643,74 @@ router.get('/admin', needAdmin, async (req, res) => {
     pendingPayouts: payouts.filter((p) => p.status === 'pending').length,
   };
   res.json({ orders, posts, reviews, users: usersWithSpend, games, toys, payments, devRequests, payouts, stats });
+});
+
+router.get('/admin/auditlogs', needAdmin, async (req, res) => {
+  const logs = await AuditLog.find({}).populate('actor', 'username').sort({ createdAt: -1 }).limit(200).lean();
+  res.json({ logs });
+});
+
+router.get('/admin/media', needAdmin, async (req, res) => {
+  const [media, total] = await Promise.all([
+    MediaAsset.find({}).sort({ createdAt: -1 }).limit(200).lean(),
+    MediaAsset.countDocuments(),
+  ]);
+  res.json({ media, total });
+});
+
+function couponFields(body) {
+  const code = String(body.code || '').trim().toUpperCase();
+  if (!/^[A-Z0-9_-]{3,32}$/.test(code)) return { error: 'Code must be 3–32 letters, digits, - or _.' };
+  const type = body.type === 'fixed' ? 'fixed' : 'percent';
+  const value = Number(body.value);
+  if (!Number.isFinite(value) || value <= 0) return { error: 'Value must be greater than 0.' };
+  if (type === 'percent' && value > 100) return { error: 'A percentage cannot exceed 100.' };
+  const minSubtotal = Math.max(0, Number(body.minSubtotal) || 0);
+  const maxUses = Math.max(0, Math.floor(Number(body.maxUses) || 0));
+  const active = body.active !== false && body.active !== 'false';
+  let expiresAt = null;
+  if (body.expiresAt) {
+    const d = new Date(body.expiresAt);
+    if (Number.isNaN(d.getTime())) return { error: 'Expiry date is invalid.' };
+    expiresAt = d;
+  }
+  return { fields: { code, type, value, minSubtotal, maxUses, active, expiresAt } };
+}
+
+router.get('/admin/coupons', needAdmin, async (req, res) => {
+  const coupons = await Coupon.find({}).sort({ createdAt: -1 }).lean();
+  res.json({ coupons });
+});
+
+router.post('/admin/coupons', needAdmin, async (req, res) => {
+  const p = couponFields(req.body);
+  if (p.error) return res.status(400).json({ error: p.error });
+  if (await Coupon.findOne({ code: p.fields.code })) return res.status(409).json({ error: 'That coupon code already exists.' });
+  const coupon = await Coupon.create({ ...p.fields, usedCount: 0 });
+  await audit(req, 'admin.coupon.create', 'Coupon', coupon._id, { code: coupon.code });
+  res.json({ ok: true, coupon });
+});
+
+router.post('/admin/coupons/:id', needAdmin, async (req, res) => {
+  if (!isObjectId(req.params.id)) return res.status(404).json({ error: 'Coupon not found' });
+  const coupon = await Coupon.findById(req.params.id);
+  if (!coupon) return res.status(404).json({ error: 'Coupon not found' });
+  const p = couponFields(req.body);
+  if (p.error) return res.status(400).json({ error: p.error });
+  const clash = await Coupon.findOne({ code: p.fields.code, _id: { $ne: coupon._id } }).lean();
+  if (clash) return res.status(409).json({ error: 'That coupon code already exists.' });
+  Object.assign(coupon, p.fields);
+  await coupon.save();
+  await audit(req, 'admin.coupon.update', 'Coupon', coupon._id, { code: coupon.code });
+  res.json({ ok: true, coupon });
+});
+
+router.delete('/admin/coupons/:id', needAdmin, async (req, res) => {
+  if (!isObjectId(req.params.id)) return res.status(404).json({ error: 'Coupon not found' });
+  const coupon = await Coupon.findByIdAndDelete(req.params.id);
+  if (!coupon) return res.status(404).json({ error: 'Coupon not found' });
+  await audit(req, 'admin.coupon.delete', 'Coupon', coupon._id, { code: coupon.code });
+  res.json({ ok: true });
 });
 
 router.get('/admin/users/:id', needAdmin, async (req, res) => {
@@ -2033,6 +2183,51 @@ router.get('/stats', async (req, res) => {
 // Public client config (Google OAuth client id, when configured).
 router.get('/config', (req, res) => {
   res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || null });
+});
+
+/* One server-owned vocabulary for the forms. Values live in the tags
+ * collection (kind = toy_category / platform / game_status / ...), so adding a
+ * category or changing a shipping rate does not require a frontend edit. */
+router.get('/meta', async (req, res) => {
+  try {
+    const kinds = ['toy_category', 'platform', 'game_status', 'toy_status', 'role', 'shipping_method', 'coupon_type'];
+    const rows = await Tag.find({ kind: { $in: kinds }, active: true }).sort({ kind: 1, sortOrder: 1, name: 1 }).lean();
+    const group = (kind, fallback = []) => {
+      const out = rows.filter((r) => r.kind === kind).map((r) => ({
+        value: r.value || r.name, label: r.name, ...(r.meta || {}),
+      }));
+      return out.length ? out : fallback;
+    };
+    const labels = (values) => values.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }));
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      toyCategories: group('toy_category', ['Plush', 'Figure', 'Statue', 'Apparel', 'Book', 'Music', 'Pins', 'Other'].map((v) => ({ value: v, label: v }))),
+      platforms: group('platform', ['Windows', 'Mac', 'Linux', 'Steam Deck', 'VR'].map((v) => ({ value: v, label: v }))),
+      gameStatuses: group('game_status', labels(['draft', 'pending', 'published', 'rejected', 'delisted'])),
+      toyStatuses: group('toy_status', labels(['published', 'hidden', 'soldout'])),
+      roles: group('role', labels(['user', 'developer', 'admin'])),
+      couponTypes: group('coupon_type', labels(['percent', 'fixed'])),
+      shippingMethods: group('shipping_method', Object.entries(FALLBACK_SHIPPING).map(([value, r]) => ({ value, label: r.label || value, base: r.base, perLb: r.perLb, freeOver: r.freeOver || null }))),
+      devCut: DEV_CUT,
+      payoutMinimum: Number(process.env.DEV_PAYOUT_MIN || 10),
+      lowStockThreshold: 3,
+      taxRate: TAX_RATE,
+      vndPerUsd: VND_PER_USD,
+      currency: 'USD',
+      priceBuckets: [
+        { label: 'Free to play', maxPrice: 0 },
+        { label: 'Under $10', maxPrice: 10 },
+        { label: 'Under $20', maxPrice: 20 },
+        { label: 'Under $40', maxPrice: 40 },
+      ],
+      sortOptions: [
+        { value: 'popular', label: 'Top sellers' },
+        { value: 'newest', label: 'Just released' },
+        { value: 'rating', label: 'Top rated' },
+        { value: 'priceAsc', label: 'Price, low first' },
+      ],
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // Login with Google (requires GOOGLE_CLIENT_ID in .env — see README).

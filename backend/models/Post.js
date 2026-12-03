@@ -8,7 +8,9 @@ const replySchema = new mongoose.Schema({
 });
 
 const postSchema = new mongoose.Schema({
-  board: { type: String, enum: ['general', 'lfg', 'guides', 'support', 'deals', 'game'], default: 'general', index: true },
+  // Validated against the boards collection in POST /community/new, so an
+  // owner can add a board without a schema migration.
+  board: { type: String, default: 'general', index: true },
   game: { type: mongoose.Schema.Types.ObjectId, ref: 'Game', default: null },
   title: { type: String, required: true, maxlength: 160 },
   body: { type: String, required: true, maxlength: 12000 },

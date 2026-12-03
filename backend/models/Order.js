@@ -31,6 +31,7 @@ const orderSchema = new mongoose.Schema({
   items: [itemSchema],
   subtotal: Number,
   discountTotal: Number,
+  couponCode: { type: String, default: '', uppercase: true, trim: true },
   tax: Number,
   shippingTotal: Number,
   grandTotal: Number,

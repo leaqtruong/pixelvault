@@ -1,6 +1,9 @@
 import { ImageUpload } from '../components.jsx';
+import { useMeta } from '../useMeta.js';
 
 export function AdminGameForm({ game, onSave, onCancel }) {
+  const meta = useMeta();
+  const statuses = meta?.gameStatuses || [];
   return (
     <form className="panel" onSubmit={onSave} style={{ display: 'grid', gap: 8, marginBottom: 12 }}>
       <h3>{game ? `Edit game — ${game.title}` : 'New game'}</h3>
@@ -18,9 +21,7 @@ export function AdminGameForm({ game, onSave, onCancel }) {
       <div className="row">
         <label className="tiny"><input type="checkbox" name="featured" defaultChecked={!!game?.featured} /> Featured on home</label>
         <select name="status" defaultValue={game?.status || 'published'}>
-          <option value="published">published</option>
-          <option value="draft">draft</option>
-          <option value="delisted">delisted</option>
+          {(statuses.length ? statuses : [{ value: game?.status || 'published', label: game?.status || 'published' }]).map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
         </select>
       </div>
       <div className="row">

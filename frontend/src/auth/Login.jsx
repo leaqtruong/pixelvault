@@ -46,17 +46,8 @@ export function Login({ onLogin }) {
         <input name="password" type="password" placeholder="Password" required />
         <button className="cta-btn">Login</button>
       </form>
-      <div className="row" style={{ alignItems: 'center', margin: '14px 0' }}>
-        <div className="rail-sep" style={{ flex: 1 }} /><span className="tiny">or</span><div className="rail-sep" style={{ flex: 1 }} />
-      </div>
-      {googleId ? (
-        <>
-          <div id="pv-google-btn" style={{ display: 'flex', justifyContent: 'center' }} />
-        </>
-      ) : (
-        <p className="tiny">Google login is not configured on this server. See README to add GOOGLE_CLIENT_ID.</p>
-      )}
-      <p className="tiny">No account? <Link to="/register">Join free</Link> · Admin: admin@pixelvault.gg / 123456</p>
+      {googleId && <div id="pv-google-btn" style={{ display: 'flex', justifyContent: 'center', marginTop: 14 }} />}
+      <p className="tiny">No account? <Link to="/register">Join free</Link></p>
     </div>
   );
 }

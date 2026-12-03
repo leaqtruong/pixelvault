@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 import { useToast } from '../components.jsx';
+import { useMeta } from '../useMeta.js';
 import { AdminUserPanel } from './AdminUserPanel.jsx';
 
 export function AdminUsers({ users, games, q, onChanged }) {
+  const meta = useMeta();
+  const roles = meta?.roles || [];
   const [manageUser, setManageUser] = useState(null);
   const toast = useToast();
   const ql = q.trim().toLowerCase();
@@ -30,7 +33,7 @@ export function AdminUsers({ users, games, q, onChanged }) {
       <div className="row"><input name="username" placeholder="Username" required /><input name="email" type="email" placeholder="Email" required /></div>
       <div className="row">
         <input name="password" type="password" placeholder="Password" required />
-        <select name="role"><option value="user">user</option><option value="developer">developer</option><option value="admin">admin</option></select>
+        <select name="role">{(roles.length ? roles : [{ value: 'user', label: 'user' }, { value: 'developer', label: 'developer' }, { value: 'admin', label: 'admin' }]).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</select>
       </div>
       <button className="cta-btn sm">Create account</button>
     </form>

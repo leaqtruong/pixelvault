@@ -2,8 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api } from '../api.js';
 import { useToast, ImageUpload } from '../components.jsx';
+import { useMeta } from '../useMeta.js';
 
 export function DevSales() {
+  const meta = useMeta();
+  const cutPct = Math.round((meta?.devCut ?? 0.7) * 100);
   const [d, setD] = useState(null);
   useEffect(() => { api('/dev').then(setD).catch(() => setD({ err: 1 })); }, []);
   if (!d) return <p className="muted">Loading…</p>;
@@ -21,7 +24,7 @@ export function DevSales() {
     <h1>Sales report <Link className="ghost-btn sm" to="/dev">← Dev console</Link></h1>
     <div className="stat-row">
       <div>Gross<b>${d.gross.toFixed(2)}</b></div>
-      <div>You earned (70%)<b>${d.devCut.toFixed(2)}</b></div>
+      <div>You earned ({cutPct}%)<b>${d.devCut.toFixed(2)}</b></div>
       <div>Digital units<b>{d.unitsD}</b></div>
       <div>Physical units<b>{d.unitsP}</b></div>
       <div>Titles<b>{d.games.length}</b></div>

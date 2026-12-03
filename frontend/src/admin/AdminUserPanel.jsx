@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useToast } from '../components.jsx';
+import { useMeta } from '../useMeta.js';
 
 export function AdminUserPanel({ userId, games, onClose, onChanged }) {
+  const meta = useMeta();
+  const roles = meta?.roles || [];
   const [d, setD] = useState(null);
   const [grantId, setGrantId] = useState('');
   const toast = useToast();
@@ -67,9 +70,7 @@ export function AdminUserPanel({ userId, games, onClose, onChanged }) {
       </form>
       <div className="row" style={{ marginBottom: 8 }}>
         <select value={u.role} onChange={(e) => act(`/admin/users/${u._id}/role`, { role: e.target.value })}>
-          <option value="user">user</option>
-          <option value="developer">developer</option>
-          <option value="admin">admin</option>
+          {(roles.length ? roles : [{ value: u.role, label: u.role }]).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
         </select>
         <button className="ghost-btn sm" onClick={() => act(`/admin/users/${u._id}/ban`)}>{u.isBanned ? 'Unban' : 'Ban'}</button>
         <button className="ghost-btn sm" onClick={reset}>Reset password</button>

@@ -2,9 +2,12 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api.js';
 import { useToast } from '../components.jsx';
+import { useMeta } from '../useMeta.js';
 import { AdminGameForm } from './AdminGameForm.jsx';
 
 export function AdminGames({ games, q, onChanged }) {
+  const meta = useMeta();
+  const statuses = meta?.gameStatuses || [];
   const [editGame, setEditGame] = useState(null);
   const [newGameOpen, setNewGameOpen] = useState(false);
   const toast = useToast();
@@ -48,9 +51,7 @@ export function AdminGames({ games, q, onChanged }) {
           <td className="t-now">${Number(g.price || 0).toFixed(2)}</td>
           <td>
             <select defaultValue={g.status} onChange={(e) => setStatus(g, e.target.value)} aria-label={`Status for ${g.title}`}>
-              <option value="published">published</option>
-              <option value="draft">draft</option>
-              <option value="delisted">delisted</option>
+              {(statuses.length ? statuses : [{ value: g.status, label: g.status }]).map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
           </td>
           <td className="t-genre">{g.stats?.unitsDigital ?? 0} digital · {g.stats?.unitsPhysical ?? 0} box</td>

@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useToast, ImageUpload } from '../components.jsx';
+import { useMeta } from '../useMeta.js';
 
 export function AdminToyPanel({ toyId, onClose, onChanged }) {
+  const meta = useMeta();
+  const categories = meta?.toyCategories || [];
+  const statuses = meta?.toyStatuses || [];
   const [d, setD] = useState(null);
   const toast = useToast();
   const load = () => api(`/admin/toys/${toyId}`).then(setD).catch(() => setD({ err: 1 }));
@@ -48,7 +52,7 @@ export function AdminToyPanel({ toyId, onClose, onChanged }) {
         <div className="row">
           <input name="brand" placeholder="Brand" defaultValue={t.brand} />
           <select name="category" defaultValue={t.category}>
-            {['Plush', 'Figure', 'Statue', 'Apparel', 'Book', 'Music', 'Pins', 'Other'].map((c) => <option key={c}>{c}</option>)}
+            {(categories.length ? categories : [{ value: t.category, label: t.category }]).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
         </div>
         <div className="row">
@@ -60,9 +64,7 @@ export function AdminToyPanel({ toyId, onClose, onChanged }) {
         <ImageUpload name="coverImage" kind="cover" defaultValue={t.coverImage || ''} label="Upload cover" />
         <div className="row">
           <select name="status" defaultValue={t.status}>
-            <option value="published">published</option>
-            <option value="hidden">hidden</option>
-            <option value="soldout">soldout</option>
+            {(statuses.length ? statuses : [{ value: t.status, label: t.status }]).map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
           </select>
           <button className="cta-btn sm">Save toy</button>
           <button type="button" className="ghost-btn sm" onClick={del}>Delete toy</button>

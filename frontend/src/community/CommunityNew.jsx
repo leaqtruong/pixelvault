@@ -15,7 +15,8 @@ export function CommunityNew() {
     catch (er) { setErr(er.message); }
   };
   return <><h1>New post</h1><form className="panel" onSubmit={submit} style={{ display: 'grid', gap: 10 }}>
-    <select name="board">{boards.length ? boards.map((b) => <option key={b.slug} value={b.slug}>{b.name}</option>) : <option value="general">General</option>}</select>
-    <input name="title" placeholder="Title" required /><textarea name="body" placeholder="Body" required /><button className="cta-btn">Post</button></form>{err && <p className="err">{err}</p>}</>;
+    <select name="board" required>{boards.map((b) => <option key={b.slug} value={b.slug}>{b.name}</option>)}</select>
+    {!boards.length && <p className="err">No boards are available yet.</p>}
+    <input name="title" placeholder="Title" required /><textarea name="body" placeholder="Body" required /><button className="cta-btn" disabled={!boards.length}>Post</button></form>{err && <p className="err">{err}</p>}</>;
 }
 
