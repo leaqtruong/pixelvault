@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { useToast } from '../components.jsx';
 import { useMeta } from '../useMeta.js';
 
-const EMPTY = { code: '', type: 'percent', value: '', minSubtotal: '', maxUses: '', expiresAt: '', active: true };
+const EMPTY = { code: '', type: '', value: '', minSubtotal: '', maxUses: '', expiresAt: '', active: true };
 
 export function AdminCoupons() {
   const [rows, setRows] = useState([]);
@@ -13,6 +13,9 @@ export function AdminCoupons() {
   const toast = useToast();
   const load = () => api('/admin/coupons').then((d) => setRows(d.coupons || [])).catch((e) => toast(e.message, 'err'));
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (!form.type && meta?.couponTypes?.length) setForm((f) => ({ ...f, type: meta.couponTypes[0].value }));
+  }, [meta, form.type]);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const save = async (e) => {
     e.preventDefault();
@@ -51,7 +54,9 @@ export function AdminCoupons() {
       <div className="row">
         <input value={form.code} onChange={set('code')} placeholder="CODE" required />
         <select value={form.type} onChange={set('type')}>
-          {(meta?.couponTypes || [{ value: 'percent', label: 'Percent' }, { value: 'fixed', label: 'Fixed' }]).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+          {meta?.couponTypes?.length
+            ? meta.couponTypes.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)
+            : <option value="">Loading…</option>}
         </select>
         <input value={form.value} onChange={set('value')} type="number" step="0.01" min="0.01" placeholder={form.type === 'percent' ? 'Percent' : 'Amount'} required />
       </div>
@@ -62,7 +67,7 @@ export function AdminCoupons() {
       </div>
       <label className="tiny"><input type="checkbox" checked={form.active} onChange={set('active')} /> Active</label>
       <div className="row">
-        <button className="cta-btn sm">{edit ? 'Save coupon' : 'Create coupon'}</button>
+        <button className="cta-btn sm" disabled={!form.type}>{edit ? 'Save coupon' : 'Create coupon'}</button>
         {edit && <button type="button" className="ghost-btn sm" onClick={() => { setEdit(null); setForm(EMPTY); }}>Cancel</button>}
       </div>
     </form>

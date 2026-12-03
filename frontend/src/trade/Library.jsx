@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { GameCard, useToast } from '../components.jsx';
+import { useMeta } from '../useMeta.js';
 
 export function Library() {
+  const meta = useMeta();
   const [sp] = useSearchParams();
   const [d, setD] = useState(undefined);
   const [tab, setTab] = useState(() => sp.get('tab') || 'games');
@@ -18,6 +20,7 @@ export function Library() {
     try { await navigator.clipboard.writeText(text); toast('Key copied'); } catch { toast('Copy failed — select manually', 'err'); }
   };
   const libFilter = (t) => !q || (t || '').toLowerCase().includes(q.toLowerCase());
+  const achievementLabel = (key) => (meta?.achievements || []).find((a) => a.value === key)?.label || key;
   const games = (user.library || []).filter((e) => e.game && libFilter(e.game.title));
   const toys = (user.toyLibrary || []).filter((e) => e.toy && libFilter(e.toy.title));
   const wish = (user.wishlist || []).filter((g) => g && libFilter(g.title));
@@ -33,13 +36,13 @@ export function Library() {
           </button>
         ))}
       </div>
-      <p className="tiny">Demo keys look like <code>DEMO-XXXXX-XXXXX-XXXXX</code> (placeholders).</p>
+      {meta?.demoKeyFormat && <p className="tiny">Demo keys look like <code>{meta.demoKeyFormat}</code> (placeholders).</p>}
       {tab === 'games' && (
         games.length ? <div className="card-grid">
           {games.map((e, ix) => (
             <div key={ix} className="gcard"><img src={e.game.coverImage} /><div className="gmeta"><b>{e.game.title}</b>
               <span className="tiny">{e.edition} · {Math.floor((e.playMinutes || 0) / 60)}h {(e.playMinutes || 0) % 60}m</span>
-              <span className="tiny">Achievements: {(e.achievements || []).map((a) => a.key).join(', ') || 'none yet'}</span>
+              <span className="tiny">Achievements: {(e.achievements || []).map((a) => achievementLabel(a.key)).join(', ') || 'none yet'}</span>
               {(keysByGame[String(e.game._id)] || []).map((k) => (
                 <div key={k._id} className="row" style={{ alignItems: 'center' }}>
                   <code className="tiny">{plainById[String(k._id)]}</code>

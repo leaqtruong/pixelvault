@@ -6,7 +6,7 @@ import { useMeta } from '../useMeta.js';
 
 export function DevToys() {
   const meta = useMeta();
-  const lowStock = meta?.lowStockThreshold ?? 3;
+  const lowStock = meta?.lowStockThreshold ?? 0;
   const [d, setD] = useState(null);
   const [edit, setEdit] = useState(null);
   const toast = useToast();

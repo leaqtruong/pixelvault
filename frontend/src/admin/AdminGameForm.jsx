@@ -20,8 +20,10 @@ export function AdminGameForm({ game, onSave, onCancel }) {
       <ImageUpload name="coverImage" kind="cover" defaultValue={game?.coverImage || ''} label="Upload cover" />
       <div className="row">
         <label className="tiny"><input type="checkbox" name="featured" defaultChecked={!!game?.featured} /> Featured on home</label>
-        <select name="status" defaultValue={game?.status || 'published'}>
-          {(statuses.length ? statuses : [{ value: game?.status || 'published', label: game?.status || 'published' }]).map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+        <select name="status" defaultValue={game?.status || statuses[0]?.value || ''}>
+          {statuses.length
+            ? statuses.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)
+            : game?.status ? <option value={game.status}>{game.status}</option> : <option value="">Loading…</option>}
         </select>
       </div>
       <div className="row">

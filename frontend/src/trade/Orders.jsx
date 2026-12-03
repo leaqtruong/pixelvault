@@ -9,9 +9,10 @@ export function Orders() {
   useEffect(() => { api('/orders').then(setD).catch(() => setD({ orders: [] })); }, []);
   if (!d) return <p className="muted">Loading…</p>;
   const all = d.orders || [];
+  const summary = d.summary || { count: all.length, spend: 0, inProgress: 0 };
   const rows = f === 'all' ? all : all.filter((o) => o.status === f);
   const states = [...new Set(all.map((o) => o.status))];
-  const spent = all.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + (o.grandTotal || 0), 0);
+  const labelOf = (s) => all.find((o) => o.status === s)?.statusLabel || s;
   return (
     <>
       <div className="sec-head" style={{ marginTop: 0 }}>
@@ -20,15 +21,15 @@ export function Orders() {
         <span className="tiny" style={{ marginLeft: 'auto' }}>{all.length} orders</span>
       </div>
       <div className="kpi-row">
-        <div className="kpi"><span>Orders placed</span><b>{all.length}</b></div>
-        <div className="kpi"><span>Lifetime spend</span><b>${spent.toFixed(2)}</b></div>
-        <div className="kpi"><span>In progress</span><b>{all.filter((o) => o.status !== 'delivered' && o.status !== 'cancelled').length}</b></div>
+        <div className="kpi"><span>Orders placed</span><b>{summary.count}</b></div>
+        <div className="kpi"><span>Lifetime spend</span><b>${Number(summary.spend || 0).toFixed(2)}</b></div>
+        <div className="kpi"><span>In progress</span><b>{summary.inProgress}</b></div>
       </div>
       <div className="chips">
         <button className={'chip' + (f === 'all' ? ' on' : '')} onClick={() => setF('all')}>All ({all.length})</button>
         {states.map((s) => (
           <button key={s} className={'chip' + (f === s ? ' on' : '')} onClick={() => setF(s)}>
-            {s} ({all.filter((o) => o.status === s).length})
+            {labelOf(s)} ({all.filter((o) => o.status === s).length})
           </button>
         ))}
       </div>
@@ -41,7 +42,7 @@ export function Orders() {
                 <td><Link className="t-name" to={`/orders/${o._id}`}>#{String(o._id).slice(-6).toUpperCase()}</Link></td>
                 <td className="t-genre">{new Date(o.createdAt).toLocaleDateString()}</td>
                 <td className="t-genre">{(o.items || []).reduce((s, i) => s + i.qty, 0)} units</td>
-                <td className="t-keys">{o.status}</td>
+                <td className="t-keys">{o.statusLabel || o.status}</td>
                 <td className="t-now">${o.grandTotal.toFixed(2)}</td>
               </tr>
             ))}

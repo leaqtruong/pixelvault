@@ -17,8 +17,8 @@ export function OrderDetail() {
   };
   return (
     <><h1>Order #{String(order._id).slice(-6)}</h1>
-      <p className="tiny">{new Date(order.createdAt).toLocaleString()} · status: <b>{order.status}</b>
-        {order.status === 'pending' && (
+      <p className="tiny">{new Date(order.createdAt).toLocaleString()} · status: <b>{order.statusLabel || order.status}</b>
+        {order.canCancel && (
           <button className="ghost-btn sm" style={{ marginLeft: 10 }} onClick={cancel}>Cancel order</button>
         )}
       </p>
@@ -28,7 +28,7 @@ export function OrderDetail() {
         </div>)}
         <hr /><h3>Total ${order.grandTotal.toFixed(2)}</h3></div>
         <div className="panel"><h3>Shipment</h3>
-          {order.shipment ? <><p>Tracking: <code>{order.shipment.tracking}</code></p><p className="tiny">{order.shipment.method} · {order.shipment.status}</p></>
+          {order.shipment ? <><p>Tracking: <code>{order.shipment.tracking}</code></p><p className="tiny">{order.shipmentMethodLabel || order.shipment.method} · {order.shipmentStatusLabel || order.shipment.status}</p></>
             : <p>Digital order — keys in <Link to="/library">library</Link>.</p>}
         </div></div>
     </>

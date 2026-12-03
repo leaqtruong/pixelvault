@@ -646,6 +646,28 @@ const DEV_CUT = Number(process.env.DEV_REVENUE_CUT || 0.7);
    from .env so they are configuration rather than numbers hidden in code, and
    the checkout screen labels them as sample rates. Weight comes from the
    item, never invented. */
+const ORDER_STATUS_LABELS = {
+  pending: 'Pending', paid: 'Paid', failed: 'Failed', fulfilled: 'Fulfilled',
+  partially_shipped: 'Partially shipped', shipped: 'Shipped', delivered: 'Delivered',
+  refunded: 'Refunded', cancelled: 'Cancelled',
+};
+const SHIPMENT_STATUS_LABELS = {
+  packing: 'Packing', shipped: 'Shipped', in_transit: 'In transit',
+  out_for_delivery: 'Out for delivery', delivered: 'Delivered', returned: 'Returned', cancelled: 'Cancelled',
+};
+const SHIPMENT_NEXT = { packing: 'shipped', shipped: 'delivered', in_transit: 'out_for_delivery', out_for_delivery: 'delivered' };
+const REFUNDABLE_ORDER_STATUSES = ['paid', 'fulfilled', 'partially_shipped', 'shipped', 'delivered'];
+const PAYMENT_STATUS_LABELS = { pending: 'Pending', success: 'Success', failed: 'Failed' };
+const PAYMENT_REASON_LABELS = {
+  'invalid-signature': 'The gateway signature did not match. Nothing was delivered.',
+  'unknown-payment': 'No matching payment was found for this reference.',
+  'order-missing': 'The order behind this payment no longer exists.',
+  'order-not-payable': 'This order was cancelled before the payment arrived.',
+  'amount-mismatch': 'The amount did not match the order.',
+  'already-settled': 'This payment had already been processed.',
+  'gateway response 99': 'The payment was cancelled at the gateway.',
+};
+
 const FALLBACK_SHIPPING = {
   standard: { base: Number(process.env.SHIPP_STANDARD || 4.99), perLb: Number(process.env.SHIPP_PER_LB || 0.5), freeOver: Number(process.env.SHIPP_FREE_OVER || 75), label: 'Standard' },
   express: { base: Number(process.env.SHIPP_EXPRESS || 14.99), perLb: Number(process.env.SHIPP_EXPRESS_PER_LB || 1.2), label: 'Express' },
@@ -718,7 +740,7 @@ router.get('/checkout/summary', needLogin, async (req, res) => {
     coupon: coupon.coupon ? { code: coupon.coupon.code, type: coupon.coupon.type, value: coupon.coupon.value } : null,
     couponError: coupon.error || null,
     tax, shipCost: cost, grand: +(subtotal - discount + tax + cost).toFixed(2),
-    method, quote, taxRate: TAX_RATE, addresses,
+    method, quote, taxRate: TAX_RATE, addresses, defaultCountry: process.env.DEFAULT_COUNTRY || 'US',
     shippingMethods: Object.entries(table).map(([value, r]) => ({ value, label: r.label || value, base: r.base, perLb: r.perLb, freeOver: r.freeOver || null })),
   });
 });
@@ -862,7 +884,7 @@ router.post('/checkout/place', needLogin, async (req, res) => {
   await consumeCartClear(req);
   const { items } = await cartState(req);
   if (!items.length) return res.status(400).json({ error: 'Cart is empty' });
-  const { method = 'standard', fullName, street, city, region, postal, country = 'US', phone, cardLast4 } = req.body;
+  const { method = 'standard', fullName, street, city, region, postal, country = process.env.DEFAULT_COUNTRY || 'US', phone, cardLast4 } = req.body;
   const hasPhysical = items.some((i) => i.edition === 'physical' || (i.kind || 'game') === 'toy');
   if (hasPhysical && (!fullName || !street || !city || !postal)) return res.status(400).json({ error: 'Shipping address incomplete.' });
 
@@ -1130,7 +1152,10 @@ async function settleFromCallback(query, source, req) {
 router.get('/payment/return', async (req, res) => {
   const result = await settleFromCallback(req.query, 'return', req);
   // the SPA reads this; a gateway callback must never be redirected as JSON
-  res.json(result);
+  res.json({
+    ...result,
+    reasonLabel: result.ok ? null : (PAYMENT_REASON_LABELS[result.reason] || result.error || result.reason || 'The payment did not complete.'),
+  });
 });
 
 router.get('/payment/ipn', async (req, res) => {
@@ -1169,7 +1194,18 @@ function withPlainKeys(order) {
 
 router.get('/orders', needLogin, async (req, res) => {
   const orders = await Order.find({ user: req.session.user._id }).sort({ createdAt: -1 }).lean();
-  res.json({ orders });
+  const rows = orders.map((o) => ({
+    ...o,
+    statusLabel: ORDER_STATUS_LABELS[o.status] || o.status,
+  }));
+  res.json({
+    orders: rows,
+    summary: {
+      count: rows.length,
+      spend: +rows.filter((o) => o.status !== 'cancelled').reduce((s, o) => s + Number(o.grandTotal || 0), 0).toFixed(2),
+      inProgress: rows.filter((o) => !['delivered', 'cancelled', 'refunded'].includes(o.status)).length,
+    },
+  });
 });
 
 router.get('/orders/:id', needLogin, async (req, res) => {
@@ -1179,6 +1215,13 @@ router.get('/orders/:id', needLogin, async (req, res) => {
   if (String(order.user) !== String(req.session.user._id) && req.session.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
   const shipment = await Shipment.findOne({ order: order._id }).lean();
   if (shipment) order.shipment = { ...(order.shipment || {}), ...shipment };
+  order.statusLabel = ORDER_STATUS_LABELS[order.status] || order.status;
+  order.canCancel = order.status === 'pending';
+  if (order.shipment?.status) order.shipmentStatusLabel = SHIPMENT_STATUS_LABELS[order.shipment.status] || order.shipment.status;
+  if (order.shipment?.method) {
+    const table = await shippingTable();
+    order.shipmentMethodLabel = table[order.shipment.method]?.label || order.shipment.method;
+  }
   res.json({ order, plainById: withPlainKeys(order) });
 });
 
@@ -1636,13 +1679,34 @@ router.get('/admin', needAdmin, async (req, res) => {
     orders: spendById.get(String(u._id))?.orders || 0,
     spent: spendById.get(String(u._id))?.spent || 0,
   }));
+  const orderRows = orders.map((o) => {
+    const next = SHIPMENT_NEXT[o.shipment?.status] || null;
+    return {
+      ...o,
+      statusLabel: ORDER_STATUS_LABELS[o.status] || o.status,
+      canRefund: REFUNDABLE_ORDER_STATUSES.includes(o.status),
+      shipmentStatusLabel: o.shipment?.status ? (SHIPMENT_STATUS_LABELS[o.shipment.status] || o.shipment.status) : null,
+      nextShipment: next,
+      nextShipmentLabel: next ? `Mark ${SHIPMENT_STATUS_LABELS[next] || next}` : null,
+    };
+  });
+  const paymentRows = payments.map((p) => ({
+    ...p,
+    statusLabel: PAYMENT_STATUS_LABELS[p.status] || p.status,
+    providerLabel: p.provider === 'vnpay'
+      ? `VNPay${p.live ? ' · live' : ' · sandbox'}`
+      : 'Sandbox',
+  }));
   const stats = {
     users: userCount, games: gameCount, toys: toyCount,
     revenue: revenueAgg[0]?.sum || 0,
     devRequests: devRequests.length,
     pendingPayouts: payouts.filter((p) => p.status === 'pending').length,
+    toShip: orderRows.filter((o) => o.shipment && ['packing', 'shipped'].includes(o.shipment.status)).length,
+    delisted: games.filter((g) => g.status === 'delisted').length,
+    lowStockToys: toys.filter((t) => (t.stock || 0) <= (Number(process.env.LOW_STOCK_THRESHOLD) || 3)).length,
   };
-  res.json({ orders, posts, reviews, users: usersWithSpend, games, toys, payments, devRequests, payouts, stats });
+  res.json({ orders: orderRows, posts, reviews, users: usersWithSpend, games, toys, payments: paymentRows, devRequests, payouts, stats });
 });
 
 router.get('/admin/auditlogs', needAdmin, async (req, res) => {
@@ -2190,7 +2254,11 @@ router.get('/config', (req, res) => {
  * category or changing a shipping rate does not require a frontend edit. */
 router.get('/meta', async (req, res) => {
   try {
-    const kinds = ['toy_category', 'platform', 'game_status', 'toy_status', 'role', 'shipping_method', 'coupon_type'];
+    const kinds = [
+      'toy_category', 'platform', 'game_status', 'toy_status', 'role', 'shipping_method', 'coupon_type',
+      'order_status', 'payment_status', 'shipment_status', 'payment_reason',
+      'spec_label', 'achievement', 'key_source', 'key_status', 'review_star',
+    ];
     const rows = await Tag.find({ kind: { $in: kinds }, active: true }).sort({ kind: 1, sortOrder: 1, name: 1 }).lean();
     const group = (kind, fallback = []) => {
       const out = rows.filter((r) => r.kind === kind).map((r) => ({
@@ -2208,6 +2276,17 @@ router.get('/meta', async (req, res) => {
       roles: group('role', labels(['user', 'developer', 'admin'])),
       couponTypes: group('coupon_type', labels(['percent', 'fixed'])),
       shippingMethods: group('shipping_method', Object.entries(FALLBACK_SHIPPING).map(([value, r]) => ({ value, label: r.label || value, base: r.base, perLb: r.perLb, freeOver: r.freeOver || null }))),
+      orderStatuses: group('order_status', labels(['pending', 'paid', 'failed', 'fulfilled', 'partially_shipped', 'shipped', 'delivered', 'refunded', 'cancelled'])),
+      paymentStatuses: group('payment_status', labels(['pending', 'success', 'failed'])),
+      shipmentStatuses: group('shipment_status', labels(['packing', 'shipped', 'in_transit', 'out_for_delivery', 'delivered', 'returned', 'cancelled'])),
+      paymentReasons: group('payment_reason'),
+      specLabels: group('spec_label'),
+      achievements: group('achievement'),
+      keySources: group('key_source'),
+      keyStatuses: group('key_status'),
+      reviewStars: group('review_star'),
+      defaultCountry: process.env.DEFAULT_COUNTRY || 'US',
+      demoKeyFormat: 'DEMO-XXXXX-XXXXX-XXXXX',
       devCut: DEV_CUT,
       payoutMinimum: Number(process.env.DEV_PAYOUT_MIN || 10),
       lowStockThreshold: 3,

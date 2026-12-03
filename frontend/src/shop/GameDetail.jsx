@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { api, priceOf } from '../api.js';
 import { Price, useToast } from '../components.jsx';
+import { useMeta } from '../useMeta.js';
 
 /* ===================================================================
    FAMILY 1 — CATALOG FRONT
@@ -10,6 +11,7 @@ import { Price, useToast } from '../components.jsx';
    trending as a numbered index, merch as a shelf, forum as a strip.
    =================================================================== */
 export function GameDetail({ me }) {
+  const meta = useMeta();
   const { slug } = useParams();
   const [d, setD] = useState(null);
   const [rel, setRel] = useState([]);
@@ -43,9 +45,9 @@ export function GameDetail({ me }) {
   if (err) return <p className="err">{err}</p>;
   if (!d) return <p className="muted">Loading…</p>;
   const { game, reviews, threads } = d;
-  // No stock figure exists any more: the key is obtained from the supplier when
-  // the order is fulfilled, so a priced listing is always buyable.
-  const outOfKeys = false;
+  // The server decides whether the listing is buyable; the old stock flag was
+  // a hardcoded false that could disagree with the catalog.
+  const outOfKeys = d.buyable === false;
   const keyMode = d.supplier ? 'key is issued by the publisher on payment' : 'key is issued on payment';
   const shots = (game.screenshots && game.screenshots.length ? game.screenshots : [game.coverImage]);
   // Mongoose Maps do not survive JSON, so normalise them here.
@@ -136,10 +138,9 @@ export function GameDetail({ me }) {
                   {req.platforms.map((p) => {
                     const spec = req.specs[p];
                     if (!spec) return null;
-                    const rows = [
-                      ['os', 'OS'], ['cpu', 'Processor'], ['ram', 'Memory'],
-                      ['gpu', 'Graphics'], ['api', 'DirectX'], ['storage', 'Storage'], ['sound', 'Sound'],
-                    ].filter(([k]) => spec.minimum?.[k] || spec.recommended?.[k]);
+                    const labels = (meta?.specLabels || []).map((s) => [s.value, s.label]);
+                    const fallbackKeys = Object.keys({ ...(spec.minimum || {}), ...(spec.recommended || {}) }).map((k) => [k, k]);
+                    const rows = (labels.length ? labels : fallbackKeys).filter(([k]) => spec.minimum?.[k] || spec.recommended?.[k]);
                     return (
                       <div className="req_platform" key={p}>
                         <h6>{p}</h6>
@@ -181,7 +182,7 @@ export function GameDetail({ me }) {
           <div className="sys_cols doc">
             <div>
               <h5 style={{ marginTop: 0 }}>Platforms</h5>
-              <ul>{(game.platforms || ['Windows']).map((p) => <li key={p} className="meta_line"><span className="k">{p}</span></li>)}</ul>
+              <ul>{(game.platforms || []).map((p) => <li key={p} className="meta_line"><span className="k">{p}</span></li>)}</ul>
               {game.deckVerified && <p className="tiny" style={{ marginTop: 6 }}>Handheld: {game.deckVerified}</p>}
             </div>
             <div>
@@ -199,15 +200,13 @@ export function GameDetail({ me }) {
               <h3>Languages</h3>
               <table className="lang_tbl">
                 <thead>
-                  <tr><th>Language</th><th>Interface</th><th>Full Audio</th><th>Subtitles</th></tr>
+                  <tr><th>Language</th><th>Full Audio</th></tr>
                 </thead>
                 <tbody>
                   {(allLangs ? game.languageList : game.languageList.slice(0, 5)).map((l) => (
                     <tr key={l.name}>
                       <td>{l.name}</td>
-                      <td className="ok">✓</td>
                       <td className={l.audio ? 'ok' : 'no'}>{l.audio ? '✓' : ''}</td>
-                      <td className="ok">✓</td>
                     </tr>
                   ))}
                 </tbody>
@@ -237,8 +236,7 @@ export function GameDetail({ me }) {
               <form onSubmit={review} style={{ display: 'grid', gap: 8, marginBottom: 16 }}>
                 <div className="row">
                   <select name="stars" aria-label="Rating">
-                    <option value="5">Recommend — 5</option><option value="4">4</option>
-                    <option value="3">3</option><option value="2">2</option><option value="1">1</option>
+                    {(meta?.reviewStars || []).map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                   </select>
                   <input name="title" placeholder="Headline" required />
                 </div>
@@ -306,7 +304,7 @@ export function GameDetail({ me }) {
           <img className="header_img" src={game.coverImage} alt="" />
           <p style={{ fontSize: 13, marginBottom: 6 }}>{game.tagline}</p>
           <div className="tiny">By {game.studioName}</div>
-          <div className="tiny">{(game.platforms || ['Windows']).join(' · ')}</div>
+          <div className="tiny">{(game.platforms || []).join(' · ') || '—'}</div>
           <div className="rail-price"><Price g={game} /></div>
           <div className="buy-area">
             <h4>{(game.price || 0) > 0 ? 'Digital edition' : 'Free to play'}</h4>
@@ -314,7 +312,7 @@ export function GameDetail({ me }) {
               ? <p className="tiny">{keyMode} — nothing is held in stock.</p>
               : <p className="tiny">No key needed.</p>}
             <div className="row">
-              <button className="cta-btn sm" disabled={outOfKeys} onClick={() => add('digital')}>Add to cart</button>
+              <button className="cta-btn sm" disabled={outOfKeys} onClick={() => add('digital')}>{outOfKeys ? 'Unavailable' : 'Add to cart'}</button>
               <button className="ghost-btn sm" onClick={wish}>Wishlist</button>
             </div>
           </div>

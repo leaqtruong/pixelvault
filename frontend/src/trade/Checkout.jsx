@@ -21,7 +21,7 @@ export function Checkout() {
     setBusy(true);
     const f = new FormData(e.target);
     try {
-      const r = await api('/checkout/place', { method: 'POST', body: { method, couponCode: d.couponCode || '', fullName: f.get('fullName'), street: f.get('street'), city: f.get('city'), region: f.get('region'), postal: f.get('postal'), country: f.get('country') || 'US', phone: f.get('phone') } });
+      const r = await api('/checkout/place', { method: 'POST', body: { method, couponCode: d.couponCode || '', fullName: f.get('fullName'), street: f.get('street'), city: f.get('city'), region: f.get('region'), postal: f.get('postal'), country: f.get('country') || d.defaultCountry || '', phone: f.get('phone') } });
       // Nothing is delivered here. The order is pending until the gateway
       // signs its callback and this store verifies that signature.
       try { sessionStorage.setItem('pv:return', '/orders/' + r.orderId); } catch {}
@@ -71,7 +71,7 @@ export function Checkout() {
               <input name="fullName" placeholder="Full name" defaultValue={addr.fullName} required />
               <input name="street" placeholder="Street" defaultValue={addr.street} required />
               <div className="row"><input name="city" placeholder="City" defaultValue={addr.city} required /><input name="postal" placeholder="ZIP" defaultValue={addr.postal} required /></div>
-              <div className="row"><input name="country" placeholder="Country" defaultValue={addr.country || 'US'} /><input name="phone" placeholder="Phone" defaultValue={addr.phone} /></div>
+              <div className="row"><input name="country" placeholder="Country" defaultValue={addr.country || d.defaultCountry || ''} /><input name="phone" placeholder="Phone" defaultValue={addr.phone} /></div>
               <h3>3 · Payment</h3>
             </>
           ) : (

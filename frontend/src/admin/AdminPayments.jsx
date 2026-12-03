@@ -8,9 +8,9 @@ export function AdminPayments({ payments, q }) {
         <tr key={p._id}>
           <td className="t-name">{p.orderId}</td>
           <td className="t-genre">@{p.user?.username || '?'}</td>
-          <td className="t-now">{new Intl.NumberFormat('vi-VN').format(p.amount || 0)} ₫</td>
-          <td className="t-genre">{p.provider}{p.live ? ' · live' : ' · sandbox'}</td>
-          <td className="t-keys">{p.status}</td>
+          <td className="t-now">{new Intl.NumberFormat('vi-VN', { style: 'currency', currency: p.currency || 'VND', maximumFractionDigits: 0 }).format(p.amount || 0)}</td>
+          <td className="t-genre">{p.providerLabel || p.provider}</td>
+          <td className="t-keys">{p.statusLabel || p.status}</td>
           <td className="t-genre">{new Date(p.createdAt).toLocaleDateString()}</td>
         </tr>
       ))}</tbody>

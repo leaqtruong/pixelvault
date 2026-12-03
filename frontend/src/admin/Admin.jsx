@@ -12,7 +12,6 @@ import { AdminModeration } from './AdminModeration.jsx';
 import { AdminCoupons } from './AdminCoupons.jsx';
 import { AdminAudit } from './AdminAudit.jsx';
 import { AdminMedia } from './AdminMedia.jsx';
-import { useMeta } from '../useMeta.js';
 
 const EMPTY = {
   orders: [], posts: [], reviews: [], users: [], games: [], toys: [],
@@ -20,8 +19,6 @@ const EMPTY = {
 };
 
 export function Admin() {
-  const meta = useMeta();
-  const lowStock = meta?.lowStockThreshold ?? 3;
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
   const [tab, setTab] = useState('overview');
@@ -35,7 +32,7 @@ export function Admin() {
 
   const stats = d.stats || {};
   const revenue = Number(stats.revenue || 0);
-  const toShip = d.orders.filter((o) => o.shipment && ['packing', 'shipped'].includes(o.shipment.status)).length;
+  const toShip = Number(stats.toShip || 0);
   const tabs = [
     ['overview', 'Overview'],
     ['users', `Users (${stats.users ?? d.users.length})`],
@@ -83,8 +80,8 @@ export function Admin() {
           <p>Pending developer requests: <b>{d.devRequests.length}</b></p>
           <p>Pending payout requests: <b>{stats.pendingPayouts || 0}</b></p>
           <p>Orders waiting to ship: <b>{toShip}</b></p>
-          <p>Delisted games: <b>{d.games.filter((g) => g.status === 'delisted').length}</b></p>
-          <p>Low-stock toys: <b>{d.toys.filter((t) => (t.stock || 0) <= lowStock).length}</b></p>
+          <p>Delisted games: <b>{Number(stats.delisted || 0)}</b></p>
+          <p>Low-stock toys: <b>{Number(stats.lowStockToys || 0)}</b></p>
           <div className="row" style={{ marginTop: 10 }}>
             <button className="ghost-btn sm" onClick={() => setTab('devs')}>Review developers</button>
             <button className="ghost-btn sm" onClick={() => setTab('orders')}>Fulfil orders</button>

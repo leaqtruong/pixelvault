@@ -9,7 +9,7 @@ export function AdminOrders({ orders, q, onChanged }) {
   const ql = q.trim().toLowerCase();
   const rows = !ql ? orders : orders.filter((o) => String(o._id).toLowerCase().includes(ql) || (o.user?.username || '').toLowerCase().includes(ql));
   const advance = async (o) => {
-    try { const r = await api('/admin/orders/' + o._id + '/advance', { method: 'POST' }); toast('Shipment ' + r.shipment.status); onChanged(); }
+    try { await api('/admin/orders/' + o._id + '/advance', { method: 'POST' }); toast('Shipment advanced'); onChanged(); }
     catch (e) { toast(e.message, 'err'); }
   };
   const refund = async (o) => {
@@ -45,7 +45,7 @@ export function AdminOrders({ orders, q, onChanged }) {
           <h2>#{String(current._id).slice(-6).toUpperCase()}</h2>
           <button type="button" className="ghost-btn sm" style={{ marginLeft: 'auto' }} onClick={() => setManageOrder(null)}>Close</button>
         </div>
-        <p className="tiny">@{current.user?.username || '?'} · {current.status} · ${Number(current.grandTotal || 0).toFixed(2)}</p>
+        <p className="tiny">@{current.user?.username || '?'} · {current.statusLabel || current.status} · ${Number(current.grandTotal || 0).toFixed(2)}</p>
         {current.shipment?.address ? (
           <p className="tiny">
             <b>Ship to:</b> {current.shipment.address.fullName}, {current.shipment.address.street}, {current.shipment.address.city} {current.shipment.address.region} {current.shipment.address.postal}, {current.shipment.address.country} · {current.shipment.address.phone}
@@ -63,30 +63,24 @@ export function AdminOrders({ orders, q, onChanged }) {
     {rows.length ? (
       <table className="ptable">
         <thead><tr><th>Order</th><th>Buyer</th><th>Placed</th><th>Units</th><th>Status</th><th>Shipment</th><th>Total</th><th /></tr></thead>
-        <tbody>{rows.map((o) => {
-          const st = o.shipment?.status;
-          const label = st === 'packing' ? 'Mark shipped' : st === 'shipped' ? 'Mark delivered' : null;
-          return (
-            <tr key={o._id}>
-              <td><Link className="t-name" to={'/orders/' + o._id}>#{String(o._id).slice(-6).toUpperCase()}</Link></td>
-              <td className="t-genre">@{o.user?.username || '?'}</td>
-              <td className="t-genre">{new Date(o.createdAt).toLocaleDateString()}</td>
-              <td className="t-genre">{(o.items || []).reduce((s, i) => s + i.qty, 0)}</td>
-              <td className="t-keys">{o.status}</td>
-              <td className="t-genre">{st || 'digital'}</td>
-              <td className="t-now">${Number(o.grandTotal || 0).toFixed(2)}</td>
-              <td>
-                <div className="row" style={{ gap: 4 }}>
-                  <button className="ghost-btn sm" onClick={() => setManageOrder(o)}>Details</button>
-                  {label ? <button className="ghost-btn sm" onClick={() => advance(o)}>{label}</button> : null}
-                  {['paid', 'fulfilled', 'partially_shipped', 'shipped', 'delivered'].includes(o.status) && (
-                    <button className="ghost-btn sm" onClick={() => refund(o)}>Refund</button>
-                  )}
-                </div>
-              </td>
-            </tr>
-          );
-        })}</tbody>
+        <tbody>{rows.map((o) => (
+          <tr key={o._id}>
+            <td><Link className="t-name" to={'/orders/' + o._id}>#{String(o._id).slice(-6).toUpperCase()}</Link></td>
+            <td className="t-genre">@{o.user?.username || '?'}</td>
+            <td className="t-genre">{new Date(o.createdAt).toLocaleDateString()}</td>
+            <td className="t-genre">{(o.items || []).reduce((s, i) => s + i.qty, 0)}</td>
+            <td className="t-keys">{o.statusLabel || o.status}</td>
+            <td className="t-genre">{o.shipmentStatusLabel || 'digital'}</td>
+            <td className="t-now">${Number(o.grandTotal || 0).toFixed(2)}</td>
+            <td>
+              <div className="row" style={{ gap: 4 }}>
+                <button className="ghost-btn sm" onClick={() => setManageOrder(o)}>Details</button>
+                {o.nextShipmentLabel ? <button className="ghost-btn sm" onClick={() => advance(o)}>{o.nextShipmentLabel}</button> : null}
+                {o.canRefund && <button className="ghost-btn sm" onClick={() => refund(o)}>Refund</button>}
+              </div>
+            </td>
+          </tr>
+        ))}</tbody>
       </table>
     ) : <div className="empty"><h3>No orders yet</h3><p>Paid orders appear here for fulfilment.</p></div>}
   </>);

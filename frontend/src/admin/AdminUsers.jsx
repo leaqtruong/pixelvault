@@ -33,7 +33,7 @@ export function AdminUsers({ users, games, q, onChanged }) {
       <div className="row"><input name="username" placeholder="Username" required /><input name="email" type="email" placeholder="Email" required /></div>
       <div className="row">
         <input name="password" type="password" placeholder="Password" required />
-        <select name="role">{(roles.length ? roles : [{ value: 'user', label: 'user' }, { value: 'developer', label: 'developer' }, { value: 'admin', label: 'admin' }]).map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</select>
+        <select name="role">{roles.length ? roles.map((r) => <option key={r.value} value={r.value}>{r.label}</option>) : <option value="">Loading…</option>}</select>
       </div>
       <button className="cta-btn sm">Create account</button>
     </form>

@@ -70,9 +70,9 @@ function DevReplies({ games, onDone }) {
 
 export function Dev() {
   const meta = useMeta();
-  const payoutMinimum = meta?.payoutMinimum ?? 10;
-  const lowStock = meta?.lowStockThreshold ?? 5;
-  const cutPct = Math.round((meta?.devCut ?? 0.7) * 100);
+  const payoutMinimum = meta?.payoutMinimum ?? 0;
+  const lowStock = meta?.lowStockThreshold ?? 0;
+  const cutPct = Math.round((meta?.devCut ?? 0) * 100);
   const [d, setD] = useState(null);
   const [editing, setEditing] = useState(null);
   const toast = useToast();

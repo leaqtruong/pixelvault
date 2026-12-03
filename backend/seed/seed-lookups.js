@@ -38,6 +38,53 @@ const LOOKUPS = [
   ...['percent', 'fixed'].map((value, i) => ({
     kind: 'coupon_type', value, name: value[0].toUpperCase() + value.slice(1), slug: 'coupon-type-' + value, sortOrder: i,
   })),
+  ...['pending', 'paid', 'failed', 'fulfilled', 'partially_shipped', 'shipped', 'delivered', 'refunded', 'cancelled'].map((value, i) => ({
+    kind: 'order_status', value, name: value.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()),
+    slug: 'order-status-' + value, sortOrder: i,
+    meta: {
+      refundable: ['paid', 'fulfilled', 'partially_shipped', 'shipped', 'delivered'].includes(value),
+      terminal: ['delivered', 'cancelled', 'refunded'].includes(value),
+    },
+  })),
+  ...['pending', 'success', 'failed'].map((value, i) => ({
+    kind: 'payment_status', value, name: value[0].toUpperCase() + value.slice(1), slug: 'payment-status-' + value, sortOrder: i,
+  })),
+  ...[
+    ['packing', 'Packing', 'shipped'], ['shipped', 'Shipped', 'delivered'],
+    ['in_transit', 'In transit', 'out_for_delivery'], ['out_for_delivery', 'Out for delivery', 'delivered'],
+    ['delivered', 'Delivered', null], ['returned', 'Returned', null], ['cancelled', 'Cancelled', null],
+  ].map(([value, name, next], i) => ({
+    kind: 'shipment_status', value, name, slug: 'shipment-status-' + value, sortOrder: i, meta: { next },
+  })),
+  ...[
+    ['invalid-signature', 'The gateway signature did not match. Nothing was delivered.'],
+    ['unknown-payment', 'No matching payment was found for this reference.'],
+    ['order-missing', 'The order behind this payment no longer exists.'],
+    ['order-not-payable', 'This order was cancelled before the payment arrived.'],
+    ['amount-mismatch', 'The amount did not match the order.'],
+    ['already-settled', 'This payment had already been processed.'],
+    ['gateway response 99', 'The payment was cancelled at the gateway.'],
+  ].map(([value, message], i) => ({
+    kind: 'payment_reason', value, name: value, slug: 'payment-reason-' + value.toLowerCase().replace(/[^a-z0-9]+/g, '-'), sortOrder: i, meta: { message },
+  })),
+  ...[
+    ['os', 'OS'], ['cpu', 'Processor'], ['ram', 'Memory'], ['gpu', 'Graphics'],
+    ['api', 'DirectX'], ['storage', 'Storage'], ['sound', 'Sound'],
+  ].map(([value, name], i) => ({
+    kind: 'spec_label', value, name, slug: 'spec-label-' + value, sortOrder: i,
+  })),
+  ...[['first-hour', 'First hour'], ['marathon', 'Marathon']].map(([value, name], i) => ({
+    kind: 'achievement', value, name, slug: 'achievement-' + value, sortOrder: i,
+  })),
+  ...[['supplier', 'Publisher'], ['demo', 'DEMO']].map(([value, name], i) => ({
+    kind: 'key_source', value, name, slug: 'key-source-' + value, sortOrder: i,
+  })),
+  ...[['sold', 'Sold'], ['revoked', 'Revoked']].map(([value, name], i) => ({
+    kind: 'key_status', value, name, slug: 'key-status-' + value, sortOrder: i,
+  })),
+  ...[['5', 'Recommend — 5'], ['4', '4'], ['3', '3'], ['2', '2'], ['1', '1']].map(([value, name], i) => ({
+    kind: 'review_star', value, name, slug: 'review-star-' + value, sortOrder: i,
+  })),
 ];
 
 const BOARDS = [

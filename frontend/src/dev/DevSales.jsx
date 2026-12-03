@@ -6,7 +6,7 @@ import { useMeta } from '../useMeta.js';
 
 export function DevSales() {
   const meta = useMeta();
-  const cutPct = Math.round((meta?.devCut ?? 0.7) * 100);
+  const cutPct = Math.round((meta?.devCut ?? 0) * 100);
   const [d, setD] = useState(null);
   useEffect(() => { api('/dev').then(setD).catch(() => setD({ err: 1 })); }, []);
   if (!d) return <p className="muted">Loading…</p>;
