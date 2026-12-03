@@ -1,6 +1,6 @@
 # BÁO CÁO ĐỒ ÁN — PIXELVAULT
 
-PixelVault là cửa hàng game số + merch vật lý, gồm React SPA, Node/Express API, MongoDB, thanh toán VNPay sandbox và app Android Kotlin. Tài liệu này trình bày cơ sở dữ liệu (biểu đồ class, dữ liệu trong database) và từng chức năng (giao diện + luồng xử lý).
+PixelVault là cửa hàng game số + merch vật lý, gồm React SPA, Node/Express API, MongoDB và thanh toán VNPay sandbox. Tài liệu này trình bày cơ sở dữ liệu (biểu đồ class, dữ liệu trong database) và từng chức năng (giao diện + luồng xử lý).
 
 ---
 
@@ -8,12 +8,14 @@ PixelVault là cửa hàng game số + merch vật lý, gồm React SPA, Node/Ex
 
 ## 1.1 Tổ chức dữ liệu
 
-- Hệ quản trị: **MongoDB**, truy cập qua **Mongoose** (database `pixelvault`).
+- Hệ quản trị: **MongoDB**, truy cập qua **Mongoose**.
 - Dữ liệu nghiệp vụ nằm trong 21 collection: 10 collection gốc (`users`, `games`, `genres`, `toys`, `gamekeys`, `orders`, `payments`, `posts`, `reviews`, `payouts`) và 11 collection chuẩn hoá bổ sung (`carts`, `cartitems`, `wishlists`, `addresses`, `shipments`, `coupons`, `notifications`, `auditlogs`, `media_assets`, `tags`, `boards`).
-- Ngoài ra: `media_assets` lưu metadata ảnh; ảnh catalog tham chiếu URL ngoài (Google Drive), GridFS chỉ là fallback.
+- Ngoài ra: `media_assets` lưu metadata ảnh; ảnh catalog dùng URL ngoài (Google Drive) hoặc lưu trong GridFS bucket `images`.
 - Quan hệ dùng `ObjectId` + `ref`; giỏ hàng, wishlist và sổ địa chỉ có collection riêng (`carts`, `cartitems`, `wishlists`, `addresses`); thư viện, item đơn hàng và reply vẫn được nhúng trong document cha.
 
 ## 1.2 Biểu đồ class
+
+Biểu đồ dưới đây mô tả 10 thực thể gốc; 11 collection chuẩn hoá bổ sung được mô tả ở mục 1.3.
 
 ```mermaid
 classDiagram
@@ -216,23 +218,65 @@ classDiagram
 ### payouts
 `developer` (ref User), `amount`, `status` (`pending`/`paid`/`rejected`), `requestedAt`, `paidAt`, `note`. Khi developer gửi yêu cầu, số dư hiển thị được đưa về 0 để không thể yêu cầu hai lần; admin duyệt `paid` hoặc `rejected` (hoàn lại số dư).
 
+### carts / cartitems
+`carts`: `user` hoặc `guestKey` (unique, sparse), `status` (`active`/`converted`/`abandoned`), `itemCount`, `subtotal`, `currency`, `lastActivityAt`. `cartitems`: `cart` (ref Cart), `user`, `key`, `kind` (`game`/`toy`), `refId`, snapshot `title`/`coverImage`, `edition`, `unitPrice`, `qty`, `weightLb`; unique index `(cart, kind, refId, edition)`.
+
+### wishlists
+`user` (ref User), `kind` (`game`/`toy`), `refId`; unique index `(user, kind, refId)`. Bản sao nhanh vẫn nằm trong `User.wishlist` và `User.toyWishlist`.
+
+### addresses
+`user` (ref User), `label`, `fullName`, `street`, `city`, `region`, `postal`, `country`, `phone`, `isDefault`. `User.addresses` giữ bản nhúng dùng cho checkout.
+
+### shipments
+`order` (ref Order), `carrier`, `tracking`, `method` (`standard`/`express`/`overnight`), `status` (`packing` → `shipped` → `in_transit` → `out_for_delivery` → `delivered`/`cancelled`), `cost`, `weightLb`, `address`, `shippedAt`, `deliveredAt`. Chỉ đơn có hàng vật lý mới có shipment.
+
+### coupons
+`code` (unique, uppercase), `type` (`percent`/`fixed`), `value`, `minSubtotal`, `maxUses` (0 = không giới hạn), `usedCount`, `active`, `expiresAt`.
+
+### notifications
+`user` (ref User), `type` (`order`/`payment`/`review`/`community`/`system`), `title`, `body`, `link`, `read`, `readAt`.
+
+### auditlogs
+`actor` (ref User), `action`, `entity`, `entityId`, `meta`, `ip`; chỉ ghi thêm, không sửa.
+
+### media_assets
+`filename`, `contentType`, `length`, `kind` (`cover`/`screenshot`/`avatar`/`toy`/`other`), `refId`, `url`, `gridFsId`, `width`, `height`. Catalog dùng URL ngoài; ảnh upload/legacy dùng GridFS bucket `images` và URL `/api/media/<id>`.
+
+### tags
+`slug` (unique), `name`, `kind` (`tag` cùng các lookup như `platform`, `order_status`, `shipping_method`, …), `value`, `count`, `sortOrder`, `meta`, `active`. Game vẫn lưu `tags[]` dạng chuỗi để đọc nhanh.
+
+### boards
+`slug` (unique), `name`, `description`, `sortOrder`, `active`, `postCount`. Post lưu `board` bằng slug.
+
 ## 1.4 Dữ liệu trong database
 
 Số liệu dưới đây lấy từ database demo đang chạy.
 
 | Collection | Số document | Vai trò |
 |---|---:|---|
-| `users` | 5 | Tài khoản demo (user, developer, admin) |
+| `users` | 9 | Tài khoản người dùng (khách hàng, nhà phát hành, admin) |
 | `games` | 74 | Catalog game đã nhập và lưu trong MongoDB |
-| `toys` | 12 | Merch vật lý (plush, figure, …) |
-| `reviews` | 14 | Đánh giá của người dùng |
-| `posts` | 1 | Bài cộng đồng |
-| `orders` | 3 | 2 đơn `paid`, 1 đơn `cancelled` từ luồng thanh toán demo |
-| `gamekeys` | 1 | Key demo đã cấp cho đơn `paid` |
-| `payments` | 3 | 2 giao dịch `success`, 1 giao dịch `failed` |
 | `genres` | 18 | Thể loại dùng cho bộ lọc cửa hàng |
-| `payouts` | 0 | Yêu cầu rút tiền của developer |
-| `media_assets` | 385 | Metadata ảnh; URL trỏ Google Drive |
+| `toys` | 12 | Merch vật lý (plush, figure, …) |
+| `gamekeys` | 1 | Key demo đã cấp cho đơn `paid` |
+| `orders` | 4 | 1 đơn `paid`, 3 đơn `cancelled` từ luồng thanh toán demo |
+| `payments` | 4 | 1 giao dịch `success`, 3 giao dịch `pending` |
+| `posts` | 1 | Bài cộng đồng |
+| `reviews` | 14 | Đánh giá của người dùng |
+| `payouts` | 0 | Yêu cầu rút tiền của nhà phát hành |
+| `carts` | 4 | Giỏ hàng của khách hoặc user đăng nhập |
+| `cartitems` | 0 | Dòng hàng trong giỏ |
+| `wishlists` | 0 | Wishlist game/toy |
+| `addresses` | 0 | Địa chỉ giao hàng |
+| `shipments` | 0 | Vận đơn của order |
+| `coupons` | 2 | Mã giảm giá (`PIXEL10`, `WELCOME5`) |
+| `notifications` | 0 | Thông báo trong ứng dụng |
+| `auditlogs` | 0 | Nhật ký thao tác quản trị |
+| `media_assets` | 397 | Metadata ảnh; file trong GridFS bucket `images` |
+| `tags` | 327 | Từ vựng tag game + lookup (platform, status, shipping, …) |
+| `boards` | 6 | Bo mạch cộng đồng |
+
+*Số liệu chụp từ database demo công khai ngày 03/12/2026.*
 
 ### Ví dụ document
 
@@ -259,7 +303,7 @@ Số liệu dưới đây lấy từ database demo đang chạy.
   "title": "The Citadel",
   "slug": "the-citadel-mv4k02u4",
   "developer": "6ac6e947b5813ede94f1c3a8",
-  "genres": ["Action", "Casual", "Indie"],
+  "genres": ["6af52a4b359cb2b47b36ac23", "6af52a4b359cb2b47b36ac52", "6af52a4b359cb2b47b36ac25"],
   "tags": ["FPS", "Retro", "Gore", "Old School", "Anime"],
   "price": 14.99,
   "discountPct": 0,
@@ -372,19 +416,30 @@ Key chỉ được tạo khi một đơn `paid` được fulfilment; `codeEnc` v
 | games | `slug` (unique), `title/tagline/description` (text), `price+discountPct`, `releaseDate`, `platforms`, `steamAppId` | tìm kiếm, lọc, sắp xếp |
 | toys | `slug` (unique), text index, `price`, `category` | tìm kiếm merch |
 | gamekeys | `codeHash` (unique), `game+status`, `user+createdAt` | chống cấp trùng key |
-| orders | — | truy vấn theo `user` + `createdAt` |
-| payments | `orderId` (unique), `gatewayOrderId` | chống settle hai lần |
+| orders | `user+createdAt`, `status+createdAt`, `devPayouts.game` | đơn của user, lọc trạng thái, đối soát dev |
+| payments | `orderId` (unique), `gatewayOrderId` (unique, sparse) | chống settle hai lần / trùng mã gateway |
 | reviews | `game+user` (unique) | mỗi người 1 review/game |
-| posts | `board` | lọc theo board |
+| posts | `board`, `game+createdAt`, `author` | lọc theo board / game |
 | genres | `slug` (unique), `active+sortOrder`, `name` | lọc và sắp xếp thể loại |
 | payouts | `developer`, `status`, `requestedAt` | lọc yêu cầu theo developer / trạng thái |
+| carts | `user` (unique, sparse), `guestKey` (unique, sparse), `status+lastActivityAt` | một giỏ / user hoặc khách |
+| cartitems | `cart+kind+refId+edition` (unique), `user+createdAt` | chống trùng dòng hàng |
+| wishlists | `user+kind+refId` (unique) | chống trùng wishlist |
+| addresses | `user+isDefault` | sổ địa chỉ |
+| shipments | `order`, `tracking`, `status+createdAt` | tra vận đơn |
+| coupons | `code` (unique), `active+expiresAt` | tra mã giảm giá |
+| notifications | `user+read+createdAt` | hộp thông báo |
+| auditlogs | `actor`, `entity+entityId`, `createdAt` | truy vết thao tác |
+| media_assets | `filename`, `kind+refId` | tra ảnh theo đối tượng |
+| tags | `slug` (unique), `kind+active+sortOrder`, `active+count` | từ vựng tag/lookup |
+| boards | `slug` (unique), `active+sortOrder` | danh sách board |
 
 ## 1.6 Nguồn dữ liệu
 
 - **Catalog**: metadata cửa hàng (tên, mô tả, thể loại, tags, giá, ngày phát hành, system requirements, ngôn ngữ, ảnh bìa) được nhập một lần và lưu trong MongoDB; runtime chỉ đọc database, không gọi dịch vụ ngoài.
 - **VNPay sandbox**: callback thanh toán có chữ ký HMAC-SHA512.
 - **Seed**: 3 tài khoản demo, 12 toy, 14 review, 1 bài forum.
-- **Ảnh**: metadata nằm trong `media_assets`; file thật trên Google Drive, phục vụ bằng URL ngoài; `/api/media/:id` là GridFS fallback.
+- **Ảnh**: metadata nằm trong `media_assets`; file thật có thể ở Google Drive (URL ngoài) hoặc GridFS (`/api/media/:id`).
 
 ## 1.7 Sơ đồ ERD
 
@@ -418,7 +473,7 @@ Mỗi mục gồm **Giao diện** (route + ảnh chụp) và **Luồng xử lý*
 
 ## 2.1 Đăng ký / đăng nhập
 
-**Giao diện:** `/login`, `/register` — form email/mật khẩu, nút "Sign in with Google" (nếu cấu hình), nút "Scan to log in", link demo account.
+**Giao diện:** `/login`, `/register` — form email/mật khẩu và link demo account.
 
 ![Login](screens/08-login.png)
 
@@ -429,11 +484,10 @@ Mỗi mục gồm **Giao diện** (route + ảnh chụp) và **Luồng xử lý*
 4. Đăng nhập: `bcrypt.compare`; sai 5 lần / 15 phút cho cùng IP+email thì bị chặn (`lib/loginLimiter.js`).
 5. Thành công: ghi `req.session.user = { _id, username, role, email }`; session nằm trong cookie HttpOnly có chữ ký, không lưu MongoDB.
 6. Client nhận `{ user }`, cập nhật state `me`, chuyển về trang trước.
-7. Google: `POST /api/auth/google` nhận ID token, xác minh với `oauth2.googleapis.com/tokeninfo`, kiểm tra `aud`, tạo/tìm user rồi mở session.
 
 ```mermaid
 sequenceDiagram
-  actor U as Người dùng
+  actor U as Khách hàng
   participant SPA as React SPA
   participant API as Express API
   participant DB as MongoDB
@@ -544,7 +598,7 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-  actor U as Người dùng
+  actor U as Khách hàng
   participant SPA as React SPA
   participant API as Express API
   participant DB as MongoDB
@@ -680,24 +734,16 @@ sequenceDiagram
 
 ## 2.18 Media (URL ngoài / GridFS fallback)
 
-**Giao diện:** ảnh trong mọi card/detail; URL trỏ Google Drive (hoặc `/api/media/<fileId>` khi dùng GridFS fallback).
+**Giao diện:** ảnh trong mọi card/detail; URL trỏ Google Drive hoặc `/api/media/<fileId>` khi ảnh nằm trong GridFS.
 
 **Luồng xử lý:**
-1. Ảnh catalog được export và upload lên Google Drive; `media_assets` giữ metadata + URL.
-2. Document game/toy lưu URL ngoài thay vì blob trong MongoDB.
-3. `GET /api/media/:id` vẫn mở `GridFSBucket.openDownloadStream` cho ảnh cũ/fallback.
-4. Ảnh không nằm trong DB; backup MongoDB nhẹ và không chứa blob.
+1. Ảnh catalog có thể dùng URL ngoài (Google Drive) hoặc lưu trong GridFS bucket `images`.
+2. `media_assets` giữ metadata + URL; ảnh GridFS dùng URL `/api/media/<id>`.
+3. Document game/toy lưu URL thay vì nhúng blob.
+4. `GET /api/media/:id` mở `GridFSBucket.openDownloadStream` cho ảnh GridFS.
+5. Nếu dùng GridFS, backup phải gồm cả `images.files` và `images.chunks`; nếu chỉ dùng URL ngoài thì backup nhẹ hơn.
 
-## 2.19 App Android
-
-**Giao diện:** app Kotlin/Jetpack Compose trong `Mobile/` — bottom nav Store / Community / Library / Account; login/register, store, game detail, cart, checkout (mở VNPay), orders, library, community, recommendations, profile.
-
-**Luồng xử lý:**
-1. Retrofit gọi cùng `/api/*`; session cookie được lưu bằng `PersistentCookieJar`.
-2. Base URL mặc định `http://10.0.2.2:3000/api/` (emulator) hoặc LAN IP (máy thật).
-3. Checkout mở `paymentUrl` bằng Intent sang trình duyệt.
-
-## 2.20 Hỗ trợ
+## 2.19 Hỗ trợ
 
 **Giao diện:** `/support` — chính sách giao key, refund, shipping.
 
@@ -711,6 +757,6 @@ sequenceDiagram
 
 | Vai trò | Email | Mật khẩu |
 |---|---|---|
-| Người mua | `gamer@vault.gg` | `password123` |
-| Developer | `dev@neonforge.gg` | `password123` |
+| Khách hàng | `gamer@vault.gg` | `password123` |
+| Nhà phát hành | `dev@neonforge.gg` | `password123` |
 | Admin | `admin@pixelvault.gg` | `password123` |

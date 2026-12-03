@@ -55,7 +55,7 @@ flowchart TD
 **Level 0 (context):**
 ```mermaid
 flowchart LR
-  U[Người dùng] -->|đăng nhập, mua hàng| S((PixelVault))
+  U[Khách hàng] -->|đăng nhập, mua hàng| S((PixelVault))
   S -->|key, thư viện| U
   S -->|yêu cầu thanh toán| V[VNPay]
   V -->|callback có chữ ký| S
@@ -66,10 +66,10 @@ flowchart LR
 **Level 1 (phân rã):**
 ```mermaid
 flowchart LR
-  U[Người dùng] -->|email, mật khẩu| P1((1. Đăng nhập))
-  P1 --> D1[(sessions)]
+  U[Khách hàng] -->|email, mật khẩu| P1((1. Đăng nhập))
+  P1 --> D1[(cookie session)]
   U -->|chọn game| P2((2. Giỏ hàng))
-  P2 --> D2[(session.cart)]
+  P2 --> D2[(carts / cartitems)]
   P2 -->|đặt hàng| P3((3. Thanh toán))
   P3 --> D3[(orders / payments)]
   V[VNPay] -->|callback| P4((4. Fulfilment))
@@ -108,16 +108,16 @@ flowchart TB
 ```plantuml
 @startuml
 left to right direction
-actor Khách
-actor Developer
+actor Khách hàng
+actor Nhà phát hành
 actor Admin
 rectangle PixelVault {
-  Khách --> (Duyệt cửa hàng)
-  Khách --> (Thêm vào giỏ)
-  Khách --> (Thanh toán VNPay)
+  Khách hàng --> (Duyệt cửa hàng)
+  Khách hàng --> (Thêm vào giỏ)
+  Khách hàng --> (Thanh toán VNPay)
   (Thanh toán VNPay) ..> (Nhận key) : include
-  Developer --> (Publish game)
-  Developer --> (Xem doanh thu)
+  Nhà phát hành --> (Publish game)
+  Nhà phát hành --> (Xem doanh thu)
   Admin --> (Quản lý đơn)
   Admin --> (Xoá review)
 }
@@ -126,13 +126,13 @@ rectangle PixelVault {
 
 ## 5. Sequence — thứ tự gọi
 
-**Dùng khi:** mô tả một luồng qua nhiều thành phần (đăng nhập, thanh toán, QR).
+**Dùng khi:** mô tả một luồng qua nhiều thành phần (đăng nhập, thanh toán, đặt hàng).
 **Thành phần:** actor/participant, message (→), return (-->>), `alt`/`opt`/`loop`.
 **Mẹo:** chỉ giữ 4–6 participant; đặt tên theo tầng (SPA → API → DB → Gateway).
 
 ```mermaid
 sequenceDiagram
-  actor U as Người dùng
+  actor U as Khách hàng
   participant SPA as React SPA
   participant API as Express API
   participant DB as MongoDB
