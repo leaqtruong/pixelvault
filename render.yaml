@@ -14,8 +14,8 @@ services:
     runtime: node
     plan: free
     region: singapore
-    # `npm ci` for the server, then the client, then build the SPA. The server
-    # serves frontend/dist as static files, so the build must run before start.
+    # `npm ci` for the backend, then the frontend, then build the SPA. The
+    # server serves frontend/dist as static files, so the build must run first.
     #
     # --include=dev is not optional. NODE_ENV=production is set, and npm omits
     # devDependencies when it sees that — which silently drops vite, the tool
@@ -23,8 +23,8 @@ services:
     buildCommand: npm ci --prefix backend --include=dev && npm ci --prefix frontend --include=dev && npm run build --prefix frontend
     startCommand: node backend/server.js
     healthCheckPath: /api/health
-    # Free instances are replaced after inactivity; sessions live in MongoDB so
-    # a restart does not sign everyone out.
+    # Free instances are replaced after inactivity; sessions live in a signed
+    # HttpOnly cookie, so a restart does not sign everyone out.
     autoDeploy: true
     envVars:
       - key: NODE_ENV
