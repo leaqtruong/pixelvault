@@ -33,7 +33,7 @@ export function GameDetail({ me }) {
     const g = d.game;
     try {
       const prev = JSON.parse(localStorage.getItem('pv:recent') || '[]');
-      const next = [{ slug: g.slug, title: g.title, coverImage: g.coverImage },
+      const next = [{ slug: g.slug, title: g.title },
         ...prev.filter((x) => x && x.slug !== g.slug)].slice(0, 3);
       localStorage.setItem('pv:recent', JSON.stringify(next));
       window.dispatchEvent(new Event('pv:recent'));

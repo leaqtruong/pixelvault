@@ -3,6 +3,22 @@ import { useEffect, useState, createContext, useContext, useRef } from 'react';
 import { api, priceOf } from './api.js';
 import { BUILD } from './version.js';
 
+const IMG_FALLBACK = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="616" height="353" viewBox="0 0 616 353">' +
+  '<rect width="616" height="353" fill="#10151f"/>' +
+  '<rect x="1" y="1" width="614" height="351" fill="none" stroke="#2a3446" stroke-width="2"/>' +
+  '<text x="308" y="184" fill="#f0a23c" font-family="monospace" font-size="22" font-weight="700" text-anchor="middle" letter-spacing="4">PIXELVAULT</text>' +
+  '<text x="308" y="214" fill="#7f8ca3" font-family="monospace" font-size="12" text-anchor="middle" letter-spacing="2">IMAGE UNAVAILABLE</text>' +
+  '</svg>'
+);
+
+function imgFallback(e) {
+  const el = e.currentTarget;
+  if (el.dataset.fallback) return;
+  el.dataset.fallback = '1';
+  el.src = IMG_FALLBACK;
+}
+
 /* Fetches once on mount, so a page opened before a deployment finished
    importing kept claiming the catalogue was empty. Poll slowly instead. */
 function ApiStatus() {
@@ -123,12 +139,24 @@ function Sidebar({ me, theme, onTheme, collapsed, onToggle, cartCount = 0 }) {
   }, [me]);
 
   useEffect(() => {
-    const read = () => {
-      try { setRecent((JSON.parse(localStorage.getItem('pv:recent') || '[]') || []).slice(0, 3)); } catch { setRecent([]); }
+    let alive = true;
+    const read = async () => {
+      let saved = [];
+      try { saved = JSON.parse(localStorage.getItem('pv:recent') || '[]') || []; } catch { saved = []; }
+      saved = saved.filter((x) => x && x.slug).slice(0, 3);
+      if (!saved.length) { if (alive) setRecent([]); return; }
+      // Resolve the current cover from MongoDB instead of trusting the URL
+      // snapshotted in localStorage when the game was last viewed.
+      const fresh = await Promise.all(saved.map((x) =>
+        api('/games/' + encodeURIComponent(x.slug)).then((d) => d.game).catch(() => null)));
+      if (!alive) return;
+      const next = fresh.filter(Boolean).map((g) => ({ slug: g.slug, title: g.title, coverImage: g.coverImage }));
+      try { localStorage.setItem('pv:recent', JSON.stringify(next)); } catch {}
+      setRecent(next);
     };
     read();
     window.addEventListener('pv:recent', read);
-    return () => window.removeEventListener('pv:recent', read);
+    return () => { alive = false; window.removeEventListener('pv:recent', read); };
   }, [loc.pathname]);
 
   useEffect(() => {
@@ -192,7 +220,7 @@ function Sidebar({ me, theme, onTheme, collapsed, onToggle, cartCount = 0 }) {
               <div className="rail-recent">
                 {recent.map((g) => (
                   <Link key={g.slug} className="rail-thumb" to={'/games/' + g.slug} title={g.title}>
-                    <img src={g.coverImage} alt={g.title} loading="lazy" />
+                    <img src={g.coverImage || IMG_FALLBACK} alt={g.title} loading="lazy" onError={imgFallback} />
                     <span>{g.title}</span>
                   </Link>
                 ))}
@@ -372,7 +400,7 @@ export function GameCard({ g, i }) {
   return (
     <Link className="gcard card-enter" style={i !== undefined ? { animationDelay: `${Math.min(i, 11) * 35}ms` } : undefined}
       to={`/games/${g.slug}`}>
-      <img src={g.coverImage} loading="lazy" alt="" />
+      <img src={g.coverImage || IMG_FALLBACK} loading="lazy" alt="" onError={imgFallback} />
       <div className="gmeta">
         <b>{g.title}</b>
         <span className="genres">{(g.genres || []).map((x) => x.name || x).slice(0, 2).join(' · ')}</span>
@@ -391,7 +419,7 @@ export function ToyCard({ t, i }) {
   return (
     <Link className="gcard toy card-enter" style={i !== undefined ? { animationDelay: `${Math.min(i, 11) * 35}ms` } : undefined}
       to={`/toys/${t.slug}`}>
-      <img src={t.coverImage} loading="lazy" alt="" />
+      <img src={t.coverImage || IMG_FALLBACK} loading="lazy" alt="" onError={imgFallback} />
       <div className="gmeta">
         <b>{t.title}</b>
         <span className="tiny" style={{ color: 'var(--accent)', fontWeight: 800, letterSpacing: '.1em' }}>
